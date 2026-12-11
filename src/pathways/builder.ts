@@ -111,9 +111,13 @@ import {
 import {
   buildChunkParts,
   type ChunkEnvelope,
+  DEFAULT_MAX_EVENT_BYTES,
+  DEFAULT_PART_BUDGET_BYTES,
   hasChunkedMetadata,
   joinChunkParts,
+  MAX_WEBHOOK_SPLIT_BYTES,
   parseChunkEnvelope,
+  PATHWAY_ALLOW_SPLITTING_METADATA_KEY,
   PATHWAY_CHUNKED_METADATA_KEY,
   type PathwayChunkingConfig,
   type ResolvedPathwayChunkingConfig,
@@ -1500,14 +1504,19 @@ export class PathwaysBuilder<
       if (keyId) finalMetadata[PATHWAY_ENCRYPTION_KEY_ID_METADATA_KEY] = keyId
     }
 
-    const chunkPlan = this.planChunkedWrite(path, data, eventData, Boolean(batch), encrypted)
-    if (chunkPlan) {
+    // The writer owns this transport permission even when callers supply metadata.
+    delete finalMetadata[PATHWAY_ALLOW_SPLITTING_METADATA_KEY]
+    const plan = this.planChunkedWrite(path, data, eventData, Boolean(batch), encrypted)
+    const chunkPlan = plan === "webhook" ? null : plan
+    if (plan === "webhook") {
+      finalMetadata[PATHWAY_ALLOW_SPLITTING_METADATA_KEY] = "true"
+    } else if (chunkPlan) {
       finalMetadata[PATHWAY_CHUNKED_METADATA_KEY] = "true"
     }
 
     let eventIds: string | string[] = []
     let rawEventIds: string[] | null = null
-    this.logger.debug(`Writing webhook data to pathway`, { pathway: pathStr, batch, chunked: Boolean(chunkPlan) })
+    this.logger.debug(`Writing webhook data to pathway`, { pathway: pathStr, batch, chunked: Boolean(plan) })
     if (chunkPlan) {
       rawEventIds = await (this.batchWriters[path] as SendWebhookBatch<TPathway[TPath]["output"]>)(
         chunkPlan.items as unknown as TPathway[TPath]["output"][],
@@ -1597,7 +1606,7 @@ export class PathwaysBuilder<
    * @param wire The payload as it would be sent (encrypted envelope when applicable)
    * @param batch Whether this is a batch write
    * @param encrypted Whether `wire` is encrypted
-   * @returns `null` when nothing needs splitting, otherwise the wire items to send and a mapper
+   * @returns `null` for an ordinary write, `"webhook"` for server splitting, or client-side parts and a mapper
    *   from the returned raw event ids to one logical id per input item (the id of part 1)
    */
   private planChunkedWrite<TPath extends keyof TPathway>(
@@ -1606,7 +1615,7 @@ export class PathwaysBuilder<
     wire: unknown,
     batch: boolean,
     encrypted: boolean,
-  ): { items: unknown[]; logicalIds: (rawIds: string[]) => string[] } | null {
+  ): "webhook" | { items: unknown[]; logicalIds: (rawIds: string[]) => string[] } | null {
     if (!this.chunkStore || !this.chunking.enabled || this.filePathways.has(path)) {
       return null
     }
@@ -1624,6 +1633,16 @@ export class PathwaysBuilder<
         items.push(wireItem)
         counts.push(1)
         continue
+      }
+
+      // The single-object endpoint uses fixed budgets. Keep custom budgets and
+      // per-slice encryption on the producer, where those settings are available.
+      if (
+        !batch && !encrypted && wireItem !== null && typeof wireItem === "object" && !Array.isArray(wireItem) &&
+        this.chunking.maxEventBytes === DEFAULT_MAX_EVENT_BYTES &&
+        this.chunking.partBudgetBytes === DEFAULT_PART_BUDGET_BYTES && size <= MAX_WEBHOOK_SPLIT_BYTES
+      ) {
+        return "webhook"
       }
 
       const transform = encrypted && this.encryptionProvider

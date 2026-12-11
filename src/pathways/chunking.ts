@@ -14,6 +14,11 @@ export const DEFAULT_MAX_EVENT_BYTES = 64_000
  */
 export const DEFAULT_PART_BUDGET_BYTES = 45_000
 
+/** Maximum compact JSON body accepted by the webhook's single-event splitter. */
+export const MAX_WEBHOOK_SPLIT_BYTES = 5_000_000
+/** Request-only permission carried in the webhook metadata header. */
+export const PATHWAY_ALLOW_SPLITTING_METADATA_KEY = "pathways/allow-event-splitting"
+
 /** Payload field that carries the chunk header on every part event. */
 export const CHUNK_ENVELOPE_FIELD = "pathwaysChunk"
 /** Payload field that carries the slice (plaintext or ciphertext) on every part event. */
