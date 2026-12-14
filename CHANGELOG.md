@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.1](https://github.com/flowcore-io/flowcore-pathways/compare/v3.2.0...v3.2.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* preserve and expose pathway display metadata ([#139](https://github.com/flowcore-io/flowcore-pathways/issues/139)) ([5db0385](https://github.com/flowcore-io/flowcore-pathways/commit/5db0385fab84cf5322a43d1e4f713bfec72605e3))
+
 ## [3.2.0](https://github.com/flowcore-io/flowcore-pathways/compare/v3.1.0...v3.2.0) (2026-12-14)
 
 
