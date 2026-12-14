@@ -927,15 +927,20 @@ Flowcore rejects a single event whose payload is larger than 64 000 bytes
 **Chunking is off until you configure a chunk store with `withPathwayChunkStore()`.** Without a store, an oversized
 write fails with the Flowcore error as before, and a consumer that receives a part event throws.
 
-- `write()` measures the payload as it will go on the wire (after encryption, when the pathway is encrypted). A payload
-  over the cap is split on UTF-8 boundaries into part events, each well under the cap, and sent in one batch request.
+- With default chunk budgets, a single plaintext object over 64,000 bytes and up to 5,000,000 bytes goes to
+  `POST /event` with `pathways/allow-event-splitting: "true"` in the existing base64 JSON
+  `x-flowcore-metadata-json` header. The webhook splits it and returns part 1's ID. Deploy a webhook supporting this
+  opt-in before upgrading writers. An older webhook can reject the request with its existing size-limit error.
+- Batch writes, encrypted writes, custom chunk budgets and payloads above the single-route limit use producer-side
+  chunking. The writer measures the final wire payload, splits oversized items on UTF-8 boundaries, and sends the
+  parts through the batch route. The webhook consumes the opt-in before storing event metadata.
 - `process()` collects the parts in a **chunk store**. The call that receives the last missing part reassembles the
   payload, verifies its SHA-256 digest, and continues with the normal path: schema validation, audit, cluster routing,
   and your handler. Your handler receives the full logical payload, never individual parts. Native stores retain
   complete parts until processing succeeds, so a failed completing delivery can retry without replaying the earlier,
   already acknowledged parts.
 - A logical event keeps the event id of part 1. `write()` returns that id, and a write without `fireAndForget` waits
-  until every part is processed.
+  for that logical ID to be processed. For producer-generated parts it also waits on the individual IDs.
 - Batch writes work the same way. Only oversized items are expanded, and the returned array still has one id per input
   item.
 - Encrypted pathways stay encrypted. Every slice is encrypted on its own. The chunk header (id, part number, part count,

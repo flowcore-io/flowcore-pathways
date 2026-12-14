@@ -169,8 +169,20 @@ Deno.test("parseChunkEnvelope detects envelopes and rejects bad headers", () => 
   )
 })
 
-Deno.test("write splits an oversized event into parts and returns the part 1 id", async () => {
+Deno.test("default chunking delegates oversized plaintext singles through the metadata header", async () => {
   const pathway = createBuilder()
+  const data = { id: "1", title: "big", content: "x".repeat(100_000), workspaceId: "w" }
+  pathway["writers"]["big-flow/created"] = async (payload, metadata) => {
+    assertEquals(payload, data)
+    assertEquals(metadata["pathways/allow-event-splitting"], "true")
+    assertEquals(metadata[PATHWAY_CHUNKED_METADATA_KEY], undefined)
+    return "part-1"
+  }
+  assertEquals(await pathway.write("big-flow/created", { data, options: { fireAndForget: true } }), "part-1")
+})
+
+Deno.test("custom part budgets use producer splitting and return the part 1 id", async () => {
+  const pathway = createBuilder({ chunking: { partBudgetBytes: 40_000 } })
   let captured: Record<string, unknown>[] | undefined
   let capturedMetadata: Record<string, unknown> | undefined
   pathway["batchWriters"]["big-flow/created"] = async (payload, metadata) => {
@@ -217,17 +229,23 @@ Deno.test("write sends a small event unchanged", async () => {
   assertEquals(eventId, "single")
   assertEquals(batchCalled, false)
   assertEquals(capturedMetadata?.[PATHWAY_CHUNKED_METADATA_KEY], undefined)
+  assertEquals(capturedMetadata?.["pathways/allow-event-splitting"], undefined)
 })
 
 Deno.test("write without a chunk store sends the oversized event as-is", async () => {
   const pathway = createBuilder({}, false)
   let captured: unknown
-  pathway["writers"]["big-flow/created"] = async (payload) => {
+  pathway["writers"]["big-flow/created"] = async (payload, metadata) => {
+    assertEquals(metadata["pathways/allow-event-splitting"], undefined)
     captured = payload
     return "single"
   }
   const data = { id: "1", title: "big", content: largeContent(100_000), workspaceId: "w" }
-  await pathway.write("big-flow/created", { data, options: { fireAndForget: true } })
+  await pathway.write("big-flow/created", {
+    data,
+    metadata: { "pathways/allow-event-splitting": "true" },
+    options: { fireAndForget: true },
+  })
   assertEquals(captured, data)
 })
 
@@ -250,12 +268,17 @@ Deno.test({
 Deno.test("write with chunking disabled sends the oversized event as-is even with a store", async () => {
   const pathway = createBuilder({ chunking: { enabled: false } })
   let captured: unknown
-  pathway["writers"]["big-flow/created"] = async (payload) => {
+  pathway["writers"]["big-flow/created"] = async (payload, metadata) => {
+    assertEquals(metadata["pathways/allow-event-splitting"], undefined)
     captured = payload
     return "single"
   }
   const data = { id: "1", title: "big", content: largeContent(100_000), workspaceId: "w" }
-  await pathway.write("big-flow/created", { data, options: { fireAndForget: true } })
+  await pathway.write("big-flow/created", {
+    data,
+    metadata: { "pathways/allow-event-splitting": "true" },
+    options: { fireAndForget: true },
+  })
   assertEquals(captured, data)
 })
 
