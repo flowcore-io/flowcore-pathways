@@ -130,6 +130,36 @@ Deno.test({
       },
     )
 
+    await t.step("virtual registration sends only configured display metadata", async () => {
+      const requests: Array<{ url: string; body: Record<string, unknown> }> = []
+      const provisionStub = stub(PathwayProvisioner.prototype, "provision", () => Promise.resolve())
+      const fetchStub = stub(globalThis, "fetch", (input, init) => {
+        requests.push({ url: String(input), body: JSON.parse(String(init?.body)) })
+        return Promise.resolve(Response.json({ pathwayId: "test-id", status: "updated" }))
+      })
+
+      try {
+        const options = {
+          runtimeEnv: "production",
+          pathwayMode: "virtual",
+          pathwayName: "orders-service",
+          autoProvision: { pathway: true },
+        } as const
+        const labels = { name: "Order processing", description: "Handles order events" }
+        await createBuilder({ ...options, pathwayLabels: labels }).provision()
+        await createBuilder(options).provision()
+
+        assertEquals(requests.length, 2)
+        assertEquals(requests[0].url.endsWith("/by-name/orders-service"), true)
+        assertEquals(requests[1].url, requests[0].url)
+        assertEquals(requests[0].body.labels, labels)
+        assertEquals("labels" in requests[1].body, false)
+      } finally {
+        fetchStub.restore()
+        provisionStub.restore()
+      }
+    })
+
     await t.step("autoProvision=false skips everything", async () => {
       let provisionCalls = 0
       let fetchCalls = 0

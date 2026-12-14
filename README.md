@@ -168,6 +168,7 @@ const pathways = new PathwaysBuilder({
   apiKey: process.env.FLOWCORE_API_KEY!,
   runtimeEnv: "production",
   pathwayName: "orders-service",
+  pathwayLabels: { name: "Order processing", description: "Delivers order events to the fulfillment service" },
   // pathwayMode defaults to "managed" in production
   autoProvision: {
     dataCore: true, // create/update the data core (default: true)

@@ -252,7 +252,9 @@ export interface PathwaysBuilderConfig {
   dataCoreDescription?: string
   dataCoreAccessControl?: string
   dataCoreDeleteProtection?: boolean
+  /** Stable tenant-scoped name used to register and look up the pathway. */
   pathwayName?: string
+  /** Initial display metadata can be supplied as the name and description labels. */
   pathwayLabels?: Record<string, string>
   /** @deprecated No longer used — virtual pathway commands are now poll-based */
   advertisedUrl?: string
@@ -500,7 +502,7 @@ export class PathwaysBuilder<
 
   // Virtual pathway auto-provisioning
   private readonly pathwayName?: string
-  private readonly pathwayLabels: Record<string, string>
+  private readonly pathwayLabels?: Record<string, string>
   private readonly pulseUrl: string
   private readonly pulseIntervalMs: number
   private readonly commandPollingIntervalMs: number
@@ -601,7 +603,7 @@ export class PathwaysBuilder<
 
     // Store virtual pathway auto-provisioning config
     this.pathwayName = pathwayName
-    this.pathwayLabels = pathwayLabels ?? {}
+    this.pathwayLabels = pathwayLabels
     this.pulseUrl = pulseUrl ?? "https://data-pathways.api.flowcore.io"
     this.pulseIntervalMs = pulseIntervalMs ?? 30_000
     this.commandPollingIntervalMs = commandPollingIntervalMs ?? 5_000
