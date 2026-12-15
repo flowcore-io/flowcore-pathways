@@ -22,6 +22,7 @@ async function execute(mode: string) {
   const saved = globalThis.fetch
   const phases: string[] = []
   const outcomes: unknown[] = []
+  const attempts: string[] = []
   const handled: string[] = []
   const reads: string[] = []
   const tenant = core.tenant
@@ -40,7 +41,7 @@ async function execute(mode: string) {
     config,
     pathwayId,
     createdAt: new Date(Date.now() - (mode === "queued" ? 180000 : 0)).toISOString(),
-    timeoutMs: mode === "queued" ? 1500000 : ["stalled", "handler-stalled"].includes(mode) ? 150 : 120000,
+    timeoutMs: mode === "queued" ? 1500000 : ["stalled", "handler-stalled", "ack-late"].includes(mode) ? 150 : 120000,
   }
   const builder = new PathwaysBuilder({
     baseUrl: "http://localhost",
@@ -84,11 +85,21 @@ async function execute(mode: string) {
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input)
       if (url.pathname.endsWith("/pending")) return Response.json({ commands: [command] })
+      if (url.pathname.endsWith("/verify-claim")) {
+        attempts.push(JSON.parse(String(init?.body)).attemptId)
+        if (mode === "ack-uncertain") return new Response(null, { status: 409 })
+        if (mode === "ack-late") await new Promise((resolve) => setTimeout(resolve, 180))
+        return Response.json({
+          commandId: mode === "ack-wrong" ? crypto.randomUUID() : command.id,
+          phase: mode === "ack-owned" && attempts.length === 2 ? "dispatched" : "acknowledged",
+        })
+      }
       if (url.pathname.endsWith("/status")) {
         const { phase, details } = JSON.parse(String(init?.body))
         if (details) outcomes.push(JSON.parse(details))
         phases.push(phase)
-        if (mode === "ack-uncertain" && phase === "acknowledged") throw new Error("ACK response lost")
+        if (phase === "acknowledged") attempts.push(JSON.parse(String(init?.body)).attemptId)
+        if (mode.startsWith("ack-") && phase === "acknowledged") throw new Error("ACK response lost")
         if (mode === "terminal-uncertain" && phase !== "acknowledged") throw new Error("terminal response lost")
         return Response.json({ phase, commandId: command.id }, { status: mode === "conflict" ? 409 : 200 })
       }
@@ -119,7 +130,7 @@ async function execute(mode: string) {
     const consumer = poller as unknown as { poll(): Promise<unknown> }
     await consumer.poll()
     await consumer.poll()
-    return { phases, handled, reads, outcomes }
+    return { phases, handled, reads, outcomes, attempts }
   } finally {
     globalThis.fetch = saved
   }
@@ -211,3 +222,19 @@ Deno.test("lost terminal response never repeats side effects", async () => {
   assertEquals(result.handled, ids)
   assertEquals(result.phases, ["acknowledged", "running"])
 })
+
+Deno.test("lost ACK uses read-only ownership verification after delayed projection", async () => {
+  const r = await execute("ack-owned")
+  assertEquals(r.phases, ["acknowledged", "running"])
+  assertEquals(typeof r.attempts[0], "string")
+  assertEquals(r.attempts, Array(3).fill(r.attempts[0]))
+  assertEquals(r.handled, ids)
+})
+for (const mode of ["ack-late", "ack-wrong"]) {
+  Deno.test(mode + " proof cannot authorize delivery", async () => {
+    const r = await execute(mode)
+    assertEquals(r.handled, [])
+    assertEquals(r.reads, [])
+    assertEquals(r.phases, ["acknowledged"])
+  })
+}

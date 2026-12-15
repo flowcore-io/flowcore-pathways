@@ -76,6 +76,7 @@ export class CommandPoller {
   private readonly onCommand: (command: PendingCommand) => Promise<void | RedeliveryOutcome>
   private readonly logLevel: { pollSuccess: LogLevel; pollFailure: LogLevel }
   private timer: ReturnType<typeof setInterval> | null = null
+  private stopped = false
   private polling = false
   private readonly claims = new Map<string, number>()
 
@@ -91,6 +92,7 @@ export class CommandPoller {
 
   start(): void {
     if (this.timer) return
+    this.stopped = false
 
     this.logger.debug("Command poller starting", {
       pathwayId: this.pathwayId,
@@ -103,6 +105,7 @@ export class CommandPoller {
   }
 
   stop(): void {
+    this.stopped = true
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
@@ -169,6 +172,50 @@ export class CommandPoller {
     }
   }
 
+  // Write once. If the reply is lost, only a read proving this invocation's
+  // ownership can authorize delivery. Include projection lag in the same budget.
+  private async claim(
+    commandId: string,
+    deadline: number,
+    statusUrl: string,
+    headers: Record<string, string>,
+  ): Promise<boolean> {
+    const attemptId = crypto.randomUUID()
+    const until = Math.min(deadline, Date.now() + 45000)
+    let verify = false
+    let delay = 0
+    while (Date.now() < until && !this.stopped) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, Math.min(delay, Math.max(0, until - Date.now()))))
+      const remaining = until - Date.now()
+      if (remaining <= 0 || this.stopped) return false
+      const signal = AbortSignal.timeout(Math.min(remaining, verify ? 5000 : 12000))
+      try {
+        const response = await fetch(verify ? statusUrl.replace(/\/status$/, "/verify-claim") : statusUrl, {
+          method: "POST",
+          headers,
+          signal,
+          redirect: "error",
+          body: JSON.stringify(verify ? { attemptId } : { phase: "acknowledged", attemptId }),
+        })
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => {})
+          if (response.status < 500 && response.status !== 408) return false
+          throw new Error("Claim response unavailable")
+        }
+        const reply = z.object({ commandId: z.literal(commandId), phase: z.enum(["acknowledged", "dispatched"]) })
+          .safeParse(await response.json())
+        if (!reply.success) return false
+        if (reply.data.phase === "acknowledged") return Date.now() < until && !this.stopped
+        if (!verify) return false
+      } catch (error) {
+        if (error instanceof SyntaxError) return false
+      }
+      if (verify) delay = Math.min(5000, delay ? delay * 2 : 1000)
+      verify = true
+    }
+    return false
+  }
+
   private async handleCommand(command: PendingCommand): Promise<void> {
     const statusUrl = `${this.cpBaseUrl}/api/v1/pathways/${this.pathwayId}/commands/${command.id}/status`
     const headers = {
@@ -197,14 +244,13 @@ export class CommandPoller {
           method: "POST",
           headers,
           body: JSON.stringify({ phase, ...(details === undefined ? {} : { details }) }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(35000),
           redirect: "error",
         })
         if (!response.ok) throw new Error("Redelivery status unavailable")
         z.object({ commandId: z.literal(command.id), phase: z.literal(phase) }).parse(await response.json())
       }
-      // Unlike cursor controls, an uncertain ACK cannot authorize delivery.
-      await report("acknowledged")
+      if (!await this.claim(command.id, deadline, statusUrl, headers)) return
       let outcome: void | RedeliveryOutcome
       try {
         outcome = await this.onCommand({ ...command, deadline })
