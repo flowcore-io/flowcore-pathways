@@ -25,6 +25,7 @@
     "npm:@flowcore/data-pump@~0.23.4": "0.23.4",
     "npm:@flowcore/sdk-transformer-core@^2.5.1": "2.5.1",
     "npm:@flowcore/sdk@^4.2.4": "4.2.4",
+    "npm:@flowcore/time-uuid@0.2.0": "0.2.0",
     "npm:bun-sqlite-key-value@^1.13.1": "1.13.1_typescript@5.9.3",
     "npm:file-type@21": "21.3.4",
     "npm:node-cache@^5.1.2": "5.1.2",
@@ -256,7 +257,8 @@
       "integrity": "sha512-tB/a0shZL5UZWSwsoeyqfTszONTt4k2YS0tuQioMOD180+MbombYVgzDUYHlx+gejYK6rgf08n/2Df99WY0Sxg==",
       "dependencies": [
         "tweetnacl"
-      ]
+      ],
+      "deprecated": true
     },
     "node-cache@5.1.2": {
       "integrity": "sha512-t1QzWwnk4sjLWaQAS8CHgOJ+RAfmHpxFWmc36IWTiWHQfs0w5JDMBS1b1ZxQteo0vVVuWJvIUKHDkkeK7vIGCg==",
@@ -375,6 +377,7 @@
       "npm:@flowcore/data-pump@~0.23.4",
       "npm:@flowcore/sdk-transformer-core@^2.5.1",
       "npm:@flowcore/sdk@^4.2.4",
+      "npm:@flowcore/time-uuid@0.2.0",
       "npm:bun-sqlite-key-value@^1.13.1",
       "npm:file-type@21",
       "npm:node-cache@^5.1.2",

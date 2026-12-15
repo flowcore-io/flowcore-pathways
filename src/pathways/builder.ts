@@ -7,6 +7,7 @@ import type { FlowcoreEvent } from "../contracts/event.ts"
 import { InternalPathwayState } from "./internal-pathway.state.ts"
 import type { Logger } from "./logger.ts"
 import { NoopLogger } from "./logger.ts"
+import { readRedeliveryEvents, redeliveryConfig } from "./redelivery.ts"
 import { CommandPoller, type PendingCommand } from "./command-poller.ts"
 import type {
   EventMetadata,
@@ -1963,6 +1964,32 @@ export class PathwaysBuilder<
     const filter = pumpFilterFromTargets(cmd.sourceFlowTypes)
 
     switch (cmd.type) {
+      case "redeliverEvents": {
+        const config = redeliveryConfig.parse(cmd.config)
+        const { flowType, eventType } = config
+        const key = `${flowType}/${eventType}` as keyof TPathway
+        const registration = this.buildPumpRegistrations().find((r) =>
+          r.flowType === flowType && r.eventType === eventType
+        )
+        if (config.tenant !== this.tenant || !registration || !this.handlers[key]) {
+          throw new Error("Redelivery requires a matching active subscription and handler")
+        }
+        const generation = this.leadershipGeneration
+        const checkActive = () => {
+          if (
+            !cmd.deadline || Date.now() >= cmd.deadline || this.pathwayPump !== pump || !pump.isRunning ||
+            this.leadershipGeneration !== generation || (this.clusterManager && !this.clusterManager.isLeader) ||
+            pump.isPaused(flowType, registration.pumpGroup)
+          ) throw new Error("Redelivery expired, paused or lost leadership")
+        }
+        checkActive()
+        const events = await readRedeliveryEvents(config, this.dataCore, this.apiKey, checkActive, cmd.deadline!)
+        for (const event of events) {
+          checkActive()
+          await this.process(key, event)
+        }
+        return
+      }
       case "datapumpRestart": {
         const position = cmd.position
           ? {

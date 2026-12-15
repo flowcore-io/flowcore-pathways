@@ -11,6 +11,11 @@ import type { LogLevel } from "./builder.ts"
 export interface PendingCommand {
   id: string
   type: string
+  config?: unknown
+  createdAt?: unknown
+  timeoutMs?: unknown
+  pathwayId?: unknown
+  deadline?: number
   position: Record<string, unknown> | null
   sourceFlowTypes: string[] | null
   reason: string | null
@@ -30,6 +35,10 @@ export interface PendingCommand {
 const pendingCommandSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1),
+  config: z.unknown(),
+  createdAt: z.unknown(),
+  timeoutMs: z.unknown(),
+  pathwayId: z.unknown(),
   position: z.record(z.unknown()).nullish().transform((value) => value ?? null),
   sourceFlowTypes: z.array(z.string()).nullish().transform((value) => value ?? null),
   reason: z.string().nullish().transform((value) => value ?? null),
@@ -67,6 +76,7 @@ export class CommandPoller {
   private readonly logLevel: { pollSuccess: LogLevel; pollFailure: LogLevel }
   private timer: ReturnType<typeof setInterval> | null = null
   private polling = false
+  private readonly claims = new Map<string, number>()
 
   constructor(options: CommandPollerOptions) {
     this.cpBaseUrl = options.cpBaseUrl
@@ -163,6 +173,45 @@ export class CommandPoller {
     const headers = {
       "Content-Type": "application/json",
       Authorization: formatAuthHeader(this.apiKey),
+    }
+
+    if (command.type === "redeliverEvents") {
+      // A stale pending response must not run a selected event twice while
+      // the acknowledgement is still being projected.
+      const now = Date.now()
+      for (const [id, expires] of this.claims) {
+        if (expires <= now) this.claims.delete(id)
+      }
+      if (
+        this.claims.has(command.id) || command.pathwayId !== this.pathwayId ||
+        !z.string().uuid().safeParse(command.id).success ||
+        typeof command.createdAt !== "string" || typeof command.timeoutMs !== "number"
+      ) return
+      const deadline = Date.parse(command.createdAt) + Math.min(command.timeoutMs, 120000)
+      if (!Number.isFinite(deadline) || now >= deadline) return
+      this.claims.set(command.id, deadline)
+      const report = async (phase: string) => {
+        const response = await fetch(statusUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ phase }),
+          signal: AbortSignal.timeout(10000),
+          redirect: "error",
+        })
+        if (!response.ok) throw new Error("Redelivery status unavailable")
+        z.object({ commandId: z.literal(command.id), phase: z.literal(phase) }).parse(await response.json())
+      }
+      // Unlike cursor controls, an uncertain ACK cannot authorize delivery.
+      await report("acknowledged")
+      try {
+        await this.onCommand({ ...command, deadline })
+      } catch {
+        // A handler error can contain payloads or credentials.
+        await report("failed")
+        return
+      }
+      await report("running")
+      return
     }
 
     // Acknowledge receipt
