@@ -21,6 +21,7 @@ const core = {
 async function execute(mode: string) {
   const saved = globalThis.fetch
   const phases: string[] = []
+  const outcomes: unknown[] = []
   const handled: string[] = []
   const reads: string[] = []
   const tenant = core.tenant
@@ -38,8 +39,8 @@ async function execute(mode: string) {
     type: "redeliverEvents",
     config,
     pathwayId,
-    createdAt: new Date().toISOString(),
-    timeoutMs: mode === "stalled" ? 150 : 120000,
+    createdAt: new Date(Date.now() - (mode === "queued" ? 180000 : 0)).toISOString(),
+    timeoutMs: mode === "queued" ? 1500000 : ["stalled", "handler-stalled"].includes(mode) ? 150 : 120000,
   }
   const builder = new PathwaysBuilder({
     baseUrl: "http://localhost",
@@ -56,10 +57,17 @@ async function execute(mode: string) {
     })
   builder.handle("orders.0/placed.0", (event) => {
     handled.push(event.eventId)
+    if (mode === "pause-after-first") paused = true
+    if (mode === "receiver" && event.eventId === ids[0]) return Promise.reject(new Error("private receiver error"))
+    if (mode === "handler-stalled") return new Promise<void>(() => {})
     return Promise.resolve()
   })
-  const local = builder as unknown as { pathwayPump: unknown; executePathwayCommand(c: PendingCommand): Promise<void> }
-  local.pathwayPump = { isRunning: true, isPaused: () => mode === "paused" }
+  let paused = mode === "paused"
+  const local = builder as unknown as {
+    pathwayPump: unknown
+    executePathwayCommand(c: PendingCommand): Promise<unknown>
+  }
+  local.pathwayPump = { isRunning: true, isPaused: () => paused }
   const poller = new CommandPoller({
     cpBaseUrl: "http://localhost",
     pathwayId,
@@ -67,15 +75,21 @@ async function execute(mode: string) {
     intervalMs: 1000,
     logger: new NoopLogger(),
     logLevel: { pollSuccess: "debug", pollFailure: "warn" },
-    onCommand: (c) => local.executePathwayCommand(c),
+    onCommand: (c) =>
+      local.executePathwayCommand(c) as ReturnType<
+        import("../src/pathways/command-poller.ts").CommandPollerOptions["onCommand"]
+      >,
   })
   try {
     globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input)
       if (url.pathname.endsWith("/pending")) return Response.json({ commands: [command] })
       if (url.pathname.endsWith("/status")) {
-        const { phase } = JSON.parse(String(init?.body))
+        const { phase, details } = JSON.parse(String(init?.body))
+        if (details) outcomes.push(JSON.parse(details))
         phases.push(phase)
+        if (mode === "ack-uncertain" && phase === "acknowledged") throw new Error("ACK response lost")
+        if (mode === "terminal-uncertain" && phase !== "acknowledged") throw new Error("terminal response lost")
         return Response.json({ phase, commandId: command.id }, { status: mode === "conflict" ? 409 : 200 })
       }
       if (url.pathname.endsWith("/instance")) return Response.json({ isDedicated: false, instance: null })
@@ -95,29 +109,105 @@ async function execute(mode: string) {
           eventType: config.eventType,
           validTime: new Date().toISOString(),
           timeBucket: "20261215120000",
-          payload: { order: 123 },
+          payload: { order: mode === "invalid-payload" && id === ids[0] ? "invalid" : 123 },
           metadata: mode === "chunk" ? { "pathways/chunked": "true" } : {},
         }
         return Response.json({ events: [event] })
       }
       throw new Error("Unexpected request")
     }
-    const consumer = poller as unknown as { poll(): Promise<void> }
+    const consumer = poller as unknown as { poll(): Promise<unknown> }
     await consumer.poll()
     await consumer.poll()
-    return { phases, handled, reads }
+    return { phases, handled, reads, outcomes }
   } finally {
     globalThis.fetch = saved
   }
 }
 
-Deno.test("redelivery uses the local handler once per exact ID, even under a stale repoll", async () => {
-  assertEquals(await execute("ok"), { phases: ["acknowledged", "running"], handled: ids, reads: ids })
+Deno.test("queued bulk work can start after two minutes within its job deadline", async () => {
+  const result = await execute("queued")
+  assertEquals(result.phases, ["acknowledged", "running"])
+  assertEquals(result.handled, ids)
 })
-for (const mode of ["paused", "write-only", "duplicate", "missing", "chunk", "stalled", "conflict"]) {
+
+Deno.test("redelivery uses the local handler once per exact ID, even under a stale repoll", async () => {
+  const result = await execute("ok")
+  assertEquals(result.phases, ["acknowledged", "running"])
+  assertEquals(result.handled, ids)
+  assertEquals(result.reads, ids)
+  assertEquals(result.outcomes, [{ results: ids.map((eventId) => ({ eventId, status: "delivered" })) }])
+})
+for (const mode of ["paused", "write-only", "duplicate", "chunk", "stalled", "conflict"]) {
   Deno.test(`redelivery fails closed for ${mode}`, async () => {
     const result = await execute(mode)
     assertEquals(result.handled, [])
     assertEquals(result.phases, mode === "conflict" ? ["acknowledged"] : ["acknowledged", "failed"])
   })
 }
+
+Deno.test("missing source does not block an eligible event", async () => {
+  const result = await execute("missing")
+  assertEquals(result.handled, [ids[0]])
+  assertEquals(result.phases, ["acknowledged", "failed"])
+  assertEquals(result.outcomes, [{
+    results: [
+      { eventId: ids[0], status: "delivered" },
+      { eventId: ids[1], status: "failed", reason: "source" },
+    ],
+  }])
+})
+Deno.test("receiver failure is uncertain, never retried, and later events progress", async () => {
+  const result = await execute("receiver")
+  assertEquals(result.handled, ids)
+  assertEquals(result.phases, ["acknowledged", "failed"])
+  assertEquals(result.outcomes, [{
+    results: [
+      { eventId: ids[0], status: "unknown", reason: "receiver" },
+      { eventId: ids[1], status: "delivered" },
+    ],
+  }])
+})
+Deno.test("stalled receiver expires without retry or late handler dispatch", async () => {
+  const result = await execute("handler-stalled")
+  assertEquals(result.handled, [ids[0]])
+  assertEquals(result.phases, ["acknowledged", "failed"])
+  assertEquals(result.outcomes, [{
+    results: [
+      { eventId: ids[0], status: "unknown", reason: "interrupted" },
+      { eventId: ids[1], status: "failed", reason: "inactive" },
+    ],
+  }])
+})
+
+Deno.test("pause after first delivery prevents later side effects", async () => {
+  const result = await execute("pause-after-first")
+  assertEquals(result.handled, [ids[0]])
+  assertEquals(result.outcomes, [{
+    results: [
+      { eventId: ids[0], status: "delivered" },
+      { eventId: ids[1], status: "failed", reason: "inactive" },
+    ],
+  }])
+})
+Deno.test("payload rejection before handler is definitive and later events progress", async () => {
+  const result = await execute("invalid-payload")
+  assertEquals(result.handled, [ids[1]])
+  assertEquals(result.outcomes, [{
+    results: [
+      { eventId: ids[0], status: "failed", reason: "receiver" },
+      { eventId: ids[1], status: "delivered" },
+    ],
+  }])
+})
+
+Deno.test("uncertain ACK never authorizes side effects", async () => {
+  const result = await execute("ack-uncertain")
+  assertEquals(result.handled, [])
+  assertEquals(result.phases, ["acknowledged"])
+})
+Deno.test("lost terminal response never repeats side effects", async () => {
+  const result = await execute("terminal-uncertain")
+  assertEquals(result.handled, ids)
+  assertEquals(result.phases, ["acknowledged", "running"])
+})

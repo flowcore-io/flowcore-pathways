@@ -7,7 +7,7 @@ import type { FlowcoreEvent } from "../contracts/event.ts"
 import { InternalPathwayState } from "./internal-pathway.state.ts"
 import type { Logger } from "./logger.ts"
 import { NoopLogger } from "./logger.ts"
-import { readRedeliveryEvents, redeliveryConfig } from "./redelivery.ts"
+import { readRedeliveryEvents, redeliveryConfig, type RedeliveryOutcome } from "./redelivery.ts"
 import { CommandPoller, type PendingCommand } from "./command-poller.ts"
 import type {
   EventMetadata,
@@ -933,7 +933,12 @@ export class PathwaysBuilder<
    * Runs the regular processing path for an event whose payload is in its final wire form
    * (decryption still pending, reassembly done).
    */
-  private async processResolvedEvent(pathway: keyof TPathway, data: FlowcoreEvent): Promise<void> {
+  private async processResolvedEvent(
+    pathway: keyof TPathway,
+    data: FlowcoreEvent,
+    singleAttempt = false,
+    onHandler?: () => void,
+  ): Promise<void> {
     const pathwayStr = String(pathway)
 
     if (this.shouldDecryptPathwayPayload(pathway, data.metadata)) {
@@ -978,14 +983,14 @@ export class PathwaysBuilder<
     }
 
     // Route through cluster if active and not bypassed (bypass = worker processing locally)
-    if (this.clusterManager && !this.clusterBypassProcess) {
+    if (this.clusterManager && !this.clusterBypassProcess && !singleAttempt) {
       await this.clusterManager.processEvent(pathwayStr, data)
       return
     }
 
     if (this.handlers[pathway]) {
       let retryCount = 0
-      const maxRetries = this.maxRetries[pathway] ?? DEFAULT_MAX_RETRIES
+      const maxRetries = singleAttempt ? 0 : this.maxRetries[pathway] ?? DEFAULT_MAX_RETRIES
       const retryDelayMs = this.retryDelays[pathway] ?? DEFAULT_RETRY_DELAY_MS
 
       this.logger.debug(`Emitting 'before' event`, {
@@ -1003,6 +1008,7 @@ export class PathwaysBuilder<
           })
 
           // Execute the handler
+          onHandler?.()
           const handle = this.handlers[pathway](data)
           await handle
 
@@ -1955,7 +1961,7 @@ export class PathwaysBuilder<
    * mean the command did nothing, and the poller must report `failed` rather than let the
    * control plane record a success that never happened.
    */
-  private async executePathwayCommand(cmd: PendingCommand): Promise<void> {
+  private async executePathwayCommand(cmd: PendingCommand): Promise<void | RedeliveryOutcome> {
     const pump = this.pathwayPump
     if (!pump) {
       throw new Error(`Cannot execute command ${cmd.id}: no pump is running`)
@@ -1982,13 +1988,66 @@ export class PathwaysBuilder<
             pump.isPaused(flowType, registration.pumpGroup)
           ) throw new Error("Redelivery expired, paused or lost leadership")
         }
-        checkActive()
-        const events = await readRedeliveryEvents(config, this.dataCore, this.apiKey, checkActive, cmd.deadline!)
-        for (const event of events) {
-          checkActive()
-          await this.process(key, event)
+        const outcome: RedeliveryOutcome = {
+          results: config.eventIds.map((eventId) => ({
+            eventId,
+            status: "failed",
+            reason: "inactive",
+          })),
         }
-        return
+        try {
+          checkActive()
+        } catch {
+          return outcome
+        }
+        let events
+        try {
+          events = await readRedeliveryEvents(config, this.dataCore, this.apiKey, checkActive, cmd.deadline!)
+        } catch {
+          outcome.results.forEach((result) => {
+            result.reason = "source"
+          })
+          return outcome
+        }
+        for (const [index, event] of events.entries()) {
+          const result = outcome.results[index]
+          try {
+            checkActive()
+          } catch {
+            continue
+          }
+          if (!event) {
+            result.reason = "source"
+            continue
+          }
+          let timer: ReturnType<typeof setTimeout> | undefined
+          let expired = false
+          let invoked = false
+          try {
+            // One local attempt only. Ordinary pump retry and cluster routing must
+            // not turn an uncertain selected delivery into duplicate side effects.
+            await Promise.race([
+              this.processResolvedEvent(key, event, true, () => {
+                checkActive()
+                invoked = true
+              }),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => {
+                  expired = true
+                  reject(new Error("Redelivery handler expired"))
+                }, Math.max(0, cmd.deadline! - Date.now()))
+              }),
+            ])
+            result.status = "delivered"
+            delete result.reason
+          } catch {
+            result.status = invoked ? "unknown" : "failed"
+            result.reason = expired ? "interrupted" : "receiver"
+          } finally {
+            clearTimeout(timer)
+          }
+        }
+        return outcome
       }
       case "datapumpRestart": {
         const position = cmd.position

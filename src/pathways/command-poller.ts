@@ -1,3 +1,4 @@
+import { redeliveryConfig, type RedeliveryOutcome } from "./redelivery.ts"
 import { z } from "zod"
 import type { Logger } from "./logger.ts"
 import type { LogLevel } from "./builder.ts"
@@ -55,7 +56,7 @@ export interface CommandPollerOptions {
   apiKey: string
   intervalMs: number
   logger: Logger
-  onCommand: (command: PendingCommand) => Promise<void>
+  onCommand: (command: PendingCommand) => Promise<void | RedeliveryOutcome>
   logLevel: {
     pollSuccess: LogLevel
     pollFailure: LogLevel
@@ -72,7 +73,7 @@ export class CommandPoller {
   private readonly apiKey: string
   private readonly intervalMs: number
   private readonly logger: Logger
-  private readonly onCommand: (command: PendingCommand) => Promise<void>
+  private readonly onCommand: (command: PendingCommand) => Promise<void | RedeliveryOutcome>
   private readonly logLevel: { pollSuccess: LogLevel; pollFailure: LogLevel }
   private timer: ReturnType<typeof setInterval> | null = null
   private polling = false
@@ -187,14 +188,15 @@ export class CommandPoller {
         !z.string().uuid().safeParse(command.id).success ||
         typeof command.createdAt !== "string" || typeof command.timeoutMs !== "number"
       ) return
-      const deadline = Date.parse(command.createdAt) + Math.min(command.timeoutMs, 120000)
+      const expires = Date.parse(command.createdAt) + Math.min(command.timeoutMs, 1500000)
+      const deadline = Math.min(now + 120000, expires)
       if (!Number.isFinite(deadline) || now >= deadline) return
-      this.claims.set(command.id, deadline)
-      const report = async (phase: string) => {
+      this.claims.set(command.id, expires)
+      const report = async (phase: string, details?: string) => {
         const response = await fetch(statusUrl, {
           method: "POST",
           headers,
-          body: JSON.stringify({ phase }),
+          body: JSON.stringify({ phase, ...(details === undefined ? {} : { details }) }),
           signal: AbortSignal.timeout(10000),
           redirect: "error",
         })
@@ -203,14 +205,27 @@ export class CommandPoller {
       }
       // Unlike cursor controls, an uncertain ACK cannot authorize delivery.
       await report("acknowledged")
+      let outcome: void | RedeliveryOutcome
       try {
-        await this.onCommand({ ...command, deadline })
+        outcome = await this.onCommand({ ...command, deadline })
       } catch {
-        // A handler error can contain payloads or credentials.
-        await report("failed")
-        return
+        const config = redeliveryConfig.safeParse(command.config)
+        outcome = {
+          results: config.success
+            ? config.data.eventIds.map((eventId) => ({
+              eventId,
+              status: "failed" as const,
+              reason: "inactive" as const,
+            }))
+            : [],
+        }
       }
-      await report("running")
+      await report(
+        outcome?.results.length && outcome.results.every((result) => result.status === "delivered")
+          ? "running"
+          : "failed",
+        JSON.stringify(outcome ?? { results: [] }),
+      )
       return
     }
 
