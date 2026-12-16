@@ -210,7 +210,6 @@ export class PathwayPump {
   private tenant = ""
   private dataCore = ""
   private apiKey = ""
-  private baseUrl = ""
 
   // Event processor callback
   private processEvent: ((pathway: string, event: FlowcoreEvent) => Promise<void>) | null = null
@@ -240,7 +239,6 @@ export class PathwayPump {
     this.tenant = config.tenant
     this.dataCore = config.dataCore
     this.apiKey = config.apiKey
-    this.baseUrl = config.baseUrl
     this.processEvent = config.processEvent
   }
 
@@ -356,7 +354,6 @@ export class PathwayPump {
         flowType,
         eventTypes,
       },
-      baseUrlOverride: this.baseUrl,
     }
     const pumpOptions: Record<string, unknown> = {
       ...sourceOptions,

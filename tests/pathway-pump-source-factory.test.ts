@@ -8,7 +8,6 @@ const meta = { flowType: "facility.0", pumpGroup: "default", eventTypes: ["creat
 const sourceOptions = {
   auth: { apiKey: "fc_fixture_secret" },
   dataSource: { tenant: "tenant", dataCore: "core", flowType: "facility.0", eventTypes: ["created.0"] },
-  baseUrlOverride: "http://127.0.0.1:1",
 }
 const fixture = (dataSourceFactory?: PathwayPumpOptions["dataSourceFactory"]) => {
   const pump = new PathwayPump({
@@ -54,8 +53,48 @@ Deno.test("omitted source factory preserves default data-pump source and options
   assertStrictEquals(f.calls[0].source, undefined)
   assertEquals(f.calls[0].options.auth, sourceOptions.auth)
   assertEquals(f.calls[0].options.dataSource, sourceOptions.dataSource)
-  assertEquals(f.calls[0].options.baseUrlOverride, sourceOptions.baseUrlOverride)
+  assertEquals(f.calls[0].options.baseUrlOverride, undefined)
   await f.pump.stop()
+})
+
+Deno.test("default pump resolves DataCores through the SDK API, not the ingestion URL", async () => {
+  const f = fixture()
+  const originalFetch = globalThis.fetch
+  const requests: string[] = []
+  globalThis.fetch = (input) => {
+    const url = input instanceof Request ? input.url : String(input)
+    requests.push(url)
+    const correctApi = new URL(url).hostname === "data-core-2.api.flowcore.io"
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          correctApi
+            ? [{
+              id: "core-id",
+              tenantId: "tenant-id",
+              tenant: "tenant",
+              name: "core",
+              description: "Fixture",
+              accessControl: "private",
+              deleteProtection: true,
+              isDeleting: false,
+              isFlowcoreManaged: false,
+            }]
+            : { message: "Not Found" },
+        ),
+        { status: correctApi ? 200 : 404 },
+      ),
+    )
+  }
+  try {
+    await f.internal.startPumpForGroup(meta)
+    const source = new FlowcoreDataSource(f.calls[0].options as unknown as FlowcoreDataSourceOptions)
+    assertEquals(await source.getDataCoreId(), "core-id")
+    assertEquals(requests, ["https://data-core-2.api.flowcore.io/api/v1/data-cores?tenant=tenant&name=core"])
+  } finally {
+    globalThis.fetch = originalFetch
+    await f.pump.stop()
+  }
 })
 
 Deno.test("source factory receives exact group context and creates a fresh source on scheduled restart", async () => {

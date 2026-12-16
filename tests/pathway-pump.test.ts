@@ -96,7 +96,7 @@ Deno.test({
       assertExists(pump)
     })
 
-    await t.step("forwards the builder base URL to the pinned data pump source", async () => {
+    await t.step("keeps the ingestion URL out of data-pump read options", async () => {
       const pump = new PathwayPump({
         stateManagerFactory: createInMemoryStateFactory(),
         notifier: { type: "poller", pollerIntervalMs: 1000 },
@@ -119,7 +119,7 @@ Deno.test({
       }
 
       await internal.startPumpForGroup({ flowType: "user", pumpGroup: "default", eventTypes: ["created"] })
-      assertEquals(baseUrlOverride, "http://127.0.0.1:43127")
+      assertEquals(baseUrlOverride, undefined)
     })
 
     await t.step("InMemoryPumpStateManager - get/set state", () => {
