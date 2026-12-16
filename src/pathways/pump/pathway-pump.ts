@@ -346,6 +346,7 @@ export class PathwayPump {
 
     const notifierOptions = this.buildNotifierOptions()
 
+    // The builder URL is for ingestion; SDK reads use their own service endpoints.
     const sourceOptions = {
       auth: { apiKey: this.apiKey },
       dataSource: {
