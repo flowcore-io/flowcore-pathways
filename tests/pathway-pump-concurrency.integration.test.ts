@@ -1,3 +1,4 @@
+import { FlowcoreDataSource } from "@flowcore/data-pump"
 import { assert, assertEquals, assertGreater, assertGreaterOrEqual } from "https://deno.land/std@0.224.0/assert/mod.ts"
 import { z } from "zod"
 import type { FlowcoreEvent } from "../src/contracts/event.ts"
@@ -219,6 +220,7 @@ Deno.test({
         for (const node of nodes) {
           await node.builder.startPump({
             stateManagerFactory: state.factory,
+            dataSourceFactory: (options) => new FlowcoreDataSource({ ...options, baseUrlOverride: source.baseUrl }),
             notifier: { type: "poller", pollerIntervalMs: 20 },
             bufferSize: backlog.length,
             maxRedeliveryCount: -1,
@@ -317,6 +319,7 @@ Deno.test({
     try {
       await builder.startPump({
         stateManagerFactory: state.factory,
+        dataSourceFactory: (options) => new FlowcoreDataSource({ ...options, baseUrlOverride: source.baseUrl }),
         notifier: { type: "poller", pollerIntervalMs: 20 },
         bufferSize: backlog.length,
         maxRedeliveryCount: -1,
