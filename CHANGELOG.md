@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.3.0](https://github.com/flowcore-io/flowcore-pathways/compare/v3.2.1...v3.3.0) (2026-12-16)
+
+
+### Features
+
+* report per-event redelivery outcomes in virtual pathways ([#141](https://github.com/flowcore-io/flowcore-pathways/issues/141)) ([10f37d2](https://github.com/flowcore-io/flowcore-pathways/commit/10f37d2f5193d3f1242f0c6fb22e591a2e971e82))
+
+
+### Bug Fixes
+
+* **pump:** keep SDK reads off the ingestion endpoint ([4ebfcaf](https://github.com/flowcore-io/flowcore-pathways/commit/4ebfcafa2dd5437b4699a765a454117755fc8a1c))
+* **pump:** keep SDK reads off the ingestion endpoint ([6c17ad2](https://github.com/flowcore-io/flowcore-pathways/commit/6c17ad2d538987cda95b509d8ec6940cf60c67d4))
+
 ## [3.2.1](https://github.com/flowcore-io/flowcore-pathways/compare/v3.2.0...v3.2.1) (2026-12-14)
 
 
