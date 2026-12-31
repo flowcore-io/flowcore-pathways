@@ -1,0 +1,19 @@
+{
+  "name": "booking-replay",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "test": "node --test *.test.ts",
+    "check": "tsc --strict --noEmit --skipLibCheck --allowImportingTsExtensions --target es2024 --module nodenext *.ts"
+  },
+  "dependencies": {
+    "@flowcore/pathways": "3.2.2",
+    "postgres": "3.4.7",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.0",
+    "typescript": "5.9.2"
+  }
+}

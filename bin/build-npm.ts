@@ -16,6 +16,15 @@ await build({
   package: {
     name: denoJson.name,
     description: denoJson.description,
+    keywords: [
+      "typescript",
+      "event-sourcing",
+      "cqrs",
+      "event-store",
+      "event-replay",
+      "projections",
+      "flowcore",
+    ],
     version: denoJson.version,
     license: denoJson.license,
     homepage: "https://github.com/flowcore-io/flowcore-pathways#readme",

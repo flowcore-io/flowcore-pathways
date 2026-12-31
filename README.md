@@ -1,7 +1,26 @@
 # Flowcore Pathways
 
-A TypeScript Library for creating Flowcore Pathways, simplifying the integration with the Flowcore platform. Flowcore
-Pathways helps you build event-driven applications with type-safe pathways for processing and producing events.
+Build event-sourced TypeScript apps with Usable Flowcore. Publish typed events and build read models for CQRS. Pathways
+validates payloads with Zod and routes events to your handlers.
+
+## Rebuild a booking report from past events in TypeScript
+
+Four seats are reserved now. When were the most seats booked at once? Replay five changes, correct a cancellation bug
+and rebuild twice without sending another confirmation or taking another payment.
+
+With Git and Node.js 22.18+ you can run the
+[example](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay) without an account or
+package install.
+
+```sh
+git clone --depth 1 https://github.com/flowcore-io/flowcore-pathways.git
+cd flowcore-pathways/examples/booking-replay
+node demo.ts
+```
+
+Expect a peak of **7 seats at 09:24 UTC**, then 4 reserved and 3 cancelled. The first run uses synthetic events. The
+[walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-replay/) compares PostgreSQL alone with a
+separate Pathways consumer. If you only need the number on an invoice, saving it on the invoice may be enough.
 
 ## Table of Contents
 
@@ -48,13 +67,13 @@ npx jsr add @flowcore/pathways
 or using npm:
 
 ```bash
-npm install @flowcore/pathways
+npm install @flowcore/pathways zod@^3.25.63
 ```
 
 or using yarn:
 
 ```bash
-yarn add @flowcore/pathways
+yarn add @flowcore/pathways zod@^3.25.63
 ```
 
 ## Getting Started
@@ -929,19 +948,19 @@ Flowcore rejects a single event whose payload is larger than 64 000 bytes
 write fails with the Flowcore error as before, and a consumer that receives a part event throws.
 
 - With default chunk budgets, a single plaintext object over 64,000 bytes and up to 5,000,000 bytes goes to
-  `POST /event` with `pathways/allow-event-splitting: "true"` in the existing base64 JSON
-  `x-flowcore-metadata-json` header. The webhook splits it and returns part 1's ID. Deploy a webhook supporting this
-  opt-in before upgrading writers. An older webhook can reject the request with its existing size-limit error.
+  `POST /event` with `pathways/allow-event-splitting: "true"` in the existing base64 JSON `x-flowcore-metadata-json`
+  header. The webhook splits it and returns part 1's ID. Deploy a webhook supporting this opt-in before upgrading
+  writers. An older webhook can reject the request with its existing size-limit error.
 - Batch writes, encrypted writes, custom chunk budgets and payloads above the single-route limit use producer-side
-  chunking. The writer measures the final wire payload, splits oversized items on UTF-8 boundaries, and sends the
-  parts through the batch route. The webhook consumes the opt-in before storing event metadata.
+  chunking. The writer measures the final wire payload, splits oversized items on UTF-8 boundaries, and sends the parts
+  through the batch route. The webhook consumes the opt-in before storing event metadata.
 - `process()` collects the parts in a **chunk store**. The call that receives the last missing part reassembles the
   payload, verifies its SHA-256 digest, and continues with the normal path: schema validation, audit, cluster routing,
   and your handler. Your handler receives the full logical payload, never individual parts. Native stores retain
   complete parts until processing succeeds, so a failed completing delivery can retry without replaying the earlier,
   already acknowledged parts.
-- A logical event keeps the event id of part 1. `write()` returns that id, and a write without `fireAndForget` waits
-  for that logical ID to be processed. For producer-generated parts it also waits on the individual IDs.
+- A logical event keeps the event id of part 1. `write()` returns that id, and a write without `fireAndForget` waits for
+  that logical ID to be processed. For producer-generated parts it also waits on the individual IDs.
 - Batch writes work the same way. Only oversized items are expanded, and the returned array still has one id per input
   item.
 - Encrypted pathways stay encrypted. Every slice is encrypted on its own. The chunk header (id, part number, part count,

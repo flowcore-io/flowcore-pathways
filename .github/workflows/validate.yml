@@ -65,3 +65,17 @@ jobs:
         run: deno test -A --ignore=tests/postgres-pathway-state.test.ts
       - name: Test PostgreSQL
         run: deno test -A tests/postgres-pathway-state.test.ts
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22.x"
+      - name: Check the booking replay example with local PostgreSQL
+        working-directory: examples/booking-replay
+        env:
+          BOOKING_DATABASE_URL: postgresql://${{ env.POSTGRES_USER }}:${{ env.POSTGRES_PASSWORD }}@${{ env.POSTGRES_HOST }}:${{ env.POSTGRES_PORT }}/${{ env.POSTGRES_DB }}
+          BOOKING_TEST_POSTGRES: "1"
+        run: |
+          node demo.ts
+          npm ci --ignore-scripts
+          npm run check
+          node postgres.ts
+          npm test
