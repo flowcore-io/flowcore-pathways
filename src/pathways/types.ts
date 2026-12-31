@@ -1,4 +1,5 @@
-import { type AnyZodObject, z } from "zod"
+import { type AnyZodObject, z } from "zod/v3"
+import type { $ZodObject } from "zod/v4/core"
 import type { WebhookFileData, WebhookSendOptions } from "@flowcore/sdk-transformer-core"
 import { Buffer } from "node:buffer"
 
@@ -11,13 +12,16 @@ type NonWritablePathwayError<T extends string> = T & {
     "This pathway is not writable. To make it writable, remove 'writable: false' from the pathway contract."
 }
 
+/** Zod 3, Zod 4 Classic or Zod 4 Mini object contract. */
+export type PathwayObject = AnyZodObject | $ZodObject
+
 /**
  * Contract for defining a pathway
  * @template F The flow type
  * @template E The event type
  * @template T The schema type
  */
-export interface PathwayContract<F extends string, E extends string, T extends AnyZodObject> {
+export interface PathwayContract<F extends string, E extends string, T extends PathwayObject> {
   /**
    * The flow type for this pathway
    */

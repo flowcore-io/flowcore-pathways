@@ -64,17 +64,30 @@ deno add jsr:@flowcore/pathways
 npx jsr add @flowcore/pathways
 ```
 
-or using npm:
+### npm and Zod
 
-```bash
-npm install @flowcore/pathways zod@^3.25.63
+Check the peer range of the package you are installing.
+
+```sh
+npm view @flowcore/pathways peerDependencies
 ```
 
-or using yarn:
+When the range includes Zod 4, use a current patched 4.x release.
 
-```bash
-yarn add @flowcore/pathways zod@^3.25.63
+```sh
+npm install @flowcore/pathways 'zod@^4.6.6'
 ```
+
+The source here accepts Zod 3.25.63+ within 3.x and Zod 4.6.6+ within 4.x, including Classic and Mini. The published
+3.2.2 package requires Zod 3. To try Zod 4 before an updated package is available, follow the
+[local build instructions](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay#compare-two-sources-for-the-same-sql-report).
+Avoid forcing an incompatible peer installation.
+
+Register a Zod 4 object to use Zod 4 validation. Existing Zod 3 objects and the public `FileInputSchema` and
+`FileEventSchema` helpers still use the legacy parser. Deno and JSR retain the Zod 3 dependency for compatibility.
+Review the [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) and bound request sizes before parsing. For
+file pathways, use field-level refinements. Pathways adds its own file fields and rejects Zod 4 object-level refinements
+that could be invalidated by those fields.
 
 ## Getting Started
 

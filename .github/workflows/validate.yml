@@ -68,6 +68,10 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22.x"
+      - name: Test the packed npm consumer with Zod 3 and 4
+        run: deno task test:npm
+      - name: Test Zod 4 contracts and control commands
+        run: deno task test:zod 4.6.7 tests/zod.test.ts tests/redelivery.test.ts tests/pathway-delivery-commands.test.ts
       - name: Check the booking replay example with local PostgreSQL
         working-directory: examples/booking-replay
         env:

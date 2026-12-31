@@ -50,7 +50,7 @@ await build({
       "@types/ws": "^8.5.10",
     },
     peerDependencies: {
-      "zod": "^3.25.63",
+      "zod": "^3.25.63 || ^4.6.6",
     },
   },
   postBuild() {

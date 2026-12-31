@@ -1,4 +1,6 @@
-import { type AnyZodObject, z } from "zod"
+import type { AnyZodObject, z } from "zod/v3"
+import type * as v4 from "zod/v4/core"
+import { parsePayload, type PathwayValidators, type ValidationError, validators } from "./validation.ts"
 import type { WebhookBuilder as WebhookBuilderType, WebhookSendOptions } from "@flowcore/sdk-transformer-core"
 import { fileTypeFromBuffer } from "file-type"
 import { Subject } from "rxjs"
@@ -14,6 +16,7 @@ import type {
   PathwayContract,
   PathwayDeliveryStore,
   PathwayKey,
+  PathwayObject,
   PathwayState,
   PathwayWriteOptions,
   SendFilehook,
@@ -39,6 +42,22 @@ import {
   resolveProvisionRetryConfig,
   retryProvisionOperation,
 } from "./provisioning-execution.ts"
+
+type Registration<F extends string, E extends string, S extends PathwayObject, W extends boolean, FP extends boolean> =
+  & PathwayContract<F, E, S>
+  & {
+    writable?: W
+    isFilePathway?: FP
+    /**
+     * Whether the in-process pump should subscribe to and consume events for
+     * this pathway. Defaults to `true`. Set to `false` for analytical /
+     * write-only pathways: `.write()` still works, but the pump does not pull
+     * events from flowcore and `.handle()` will never fire. Useful when
+     * events are written for history/analytics but no in-service consumer
+     * exists, avoiding back-pressure on the shared pump queue.
+     */
+    subscribe?: boolean
+  }
 
 export type { AutoProvisionConfig } from "./pump/types.ts"
 
@@ -93,7 +112,7 @@ import {
   AUDIT_SYSTEM_MODE,
   AUDIT_USER_MODE,
 } from "./constants.ts"
-import { FileEventSchema, FileInputSchema, InMemoryPathwayDeliveryStore } from "./types.ts"
+import { type FileEventSchema, type FileInputSchema, InMemoryPathwayDeliveryStore } from "./types.ts"
 import type { Buffer } from "node:buffer"
 import process from "node:process"
 import {
@@ -456,8 +475,7 @@ export class PathwaysBuilder<
     TWritablePaths,
     SendFilehook
   >
-  private readonly schemas: Record<keyof TPathway, AnyZodObject> = {} as Record<keyof TPathway, AnyZodObject>
-  private readonly inputSchemas: Record<keyof TPathway, AnyZodObject> = {} as Record<keyof TPathway, AnyZodObject>
+  private readonly schemas = {} as Record<keyof TPathway, PathwayValidators>
   private readonly writable: Record<keyof TPathway, boolean> = {} as Record<keyof TPathway, boolean>
   private readonly subscribed: Record<keyof TPathway, boolean> = {} as Record<keyof TPathway, boolean>
   private readonly pumpGroups: Record<keyof TPathway, string> = {} as Record<keyof TPathway, string>
@@ -951,15 +969,15 @@ export class PathwaysBuilder<
 
     // Validate event payload against schema if available
     if (this.schemas[pathway]) {
-      const parsedPayload = this.schemas[pathway].safeParse(data.payload)
+      const parsedPayload = parsePayload(this.schemas[pathway].event, data.payload)
       try {
         if (!parsedPayload.success) {
           const validationMessage = this.validationErrorToString(parsedPayload.error)
           const error = `Event payload does not match schema for pathway ${pathwayStr}. ${validationMessage}`
           this.logger.error(error, {
             pathway: pathwayStr,
-            schema: this.schemas[pathway].toString(),
-            validationErrors: parsedPayload.error.errors, // Keep all errors in the logs for debugging
+            schema: this.schemas[pathway].event.toString(),
+            validationErrors: parsedPayload.error.issues, // Keep all errors in the logs for debugging
           })
           throw new Error(error)
         }
@@ -1104,38 +1122,28 @@ export class PathwaysBuilder<
   register<
     F extends string,
     E extends string,
+    S extends v4.$ZodObject,
+    W extends boolean = true,
+    FP extends boolean = false,
+  >(
+    contract: Registration<F, E, S, W, FP> & { schema: S },
+  ): PathwaysBuilder<
+    & TPathway
+    & Record<PathwayKey<F, E>, {
+      output: FP extends true ? z.infer<typeof FileEventSchema> & v4.output<S> : v4.output<S>
+      input: FP extends true ? z.input<typeof FileInputSchema> & v4.input<S> : v4.input<S>
+    }>,
+    TWritablePaths | WritablePathway<PathwayKey<F, E>, W>
+  >
+  // Keep the legacy overload last for Parameters<...> and schemaless calls.
+  register<
+    F extends string,
+    E extends string,
     S extends AnyZodObject = AnyZodObject,
     W extends boolean = true,
     FP extends boolean = false,
   >(
-    contract: PathwayContract<F, E, S> & {
-      writable?: W
-      /**
-       * Whether the in-process pump should subscribe to and consume events for
-       * this pathway. Defaults to `true`. Set to `false` for analytical /
-       * write-only pathways: `.write()` still works, but the pump does not pull
-       * events from flowcore and `.handle()` will never fire. Useful when
-       * events are written for history/analytics but no in-service consumer
-       * exists, avoiding back-pressure on the shared pump queue.
-       */
-      subscribe?: boolean
-      /**
-       * Optional pump group. Event types sharing a `(flowType, pumpGroup)` pair
-       * land on the same data pump; different `pumpGroup` values within one
-       * `flowType` run on independent pumps with isolated state cursors and
-       * processor concurrency. Omit (or pass `"default"`) for the legacy
-       * single-pump-per-flowType behavior.
-       *
-       * NOTE: the WebSocket notifier is `flowType`-scoped, so two groups on the
-       * same `flowType` receive identical notifications and each pulls; isolation
-       * is at processor + state, not bandwidth.
-       */
-      pumpGroup?: string
-      maxRetries?: number
-      retryDelayMs?: number
-      isFilePathway?: FP
-      encrypted?: boolean
-    },
+    contract: Registration<F, E, S, W, FP>,
   ): PathwaysBuilder<
     & TPathway
     & Record<PathwayKey<F, E>, {
@@ -1143,7 +1151,10 @@ export class PathwaysBuilder<
       input: FP extends true ? z.input<typeof FileInputSchema> & z.input<S> : z.input<S>
     }>,
     TWritablePaths | WritablePathway<PathwayKey<F, E>, W>
-  > {
+  >
+  register<F extends string, E extends string>(
+    contract: Registration<F, E, PathwayObject, boolean, boolean>,
+  ): unknown {
     const path = `${contract.flowType}/${contract.eventType}` as PathwayKey<F, E>
     const writable = contract.writable ?? true
     const subscribe = contract.subscribe ?? true
@@ -1156,6 +1167,7 @@ export class PathwaysBuilder<
         `Pathway ${path} has an empty pumpGroup — pumpGroup must be a non-empty string when set`,
       )
     }
+    const schemas = validators(contract.schema, contract.isFilePathway)
     const pumpGroup = contract.pumpGroup?.trim() ?? "default"
 
     this.logger.debug(`Registering pathway`, {
@@ -1206,13 +1218,7 @@ export class PathwaysBuilder<
       this.retryDelays[path] = contract.retryDelayMs
     }
 
-    if (contract.isFilePathway) {
-      this.schemas[path] = (contract.schema ?? z.object({})).merge(FileEventSchema)
-      this.inputSchemas[path] = (contract.schema ?? z.object({})).merge(FileInputSchema)
-    } else {
-      this.schemas[path] = contract.schema ?? z.object({})
-      this.inputSchemas[path] = contract.schema ?? z.object({})
-    }
+    this.schemas[path] = schemas
     this.writable[path] = writable
     this.subscribed[path] = subscribe
     this.pumpGroups[path] = pumpGroup
@@ -1237,14 +1243,7 @@ export class PathwaysBuilder<
       isFilePathway: contract.isFilePathway,
     })
 
-    return this as PathwaysBuilder<
-      & TPathway
-      & Record<PathwayKey<F, E>, {
-        output: FP extends true ? z.infer<typeof FileEventSchema> & z.infer<S> : z.infer<S>
-        input: FP extends true ? z.input<typeof FileInputSchema> & z.input<S> : z.input<S>
-      }>,
-      TWritablePaths | WritablePathway<PathwayKey<F, E>, W>
-    >
+    return this
   }
 
   /**
@@ -1425,15 +1424,15 @@ export class PathwaysBuilder<
       throw new Error(error)
     }
 
-    const schema = batch ? z.array(this.inputSchemas[path]) : this.inputSchemas[path]
-    const parsedData = schema.safeParse(inputData)
+    const schema = this.schemas[path].input
+    const parsedData = parsePayload(schema, inputData, batch)
     if (!parsedData.success) {
       const validationMessage = this.validationErrorToString(parsedData.error)
       const errorMessage = `Invalid data for pathway ${pathStr}. ${validationMessage}`
       this.logger.error(errorMessage, {
         pathway: pathStr,
         schema: schema.toString(),
-        validationErrors: parsedData.error.errors, // Keep all errors in the logs for debugging
+        validationErrors: parsedData.error.issues, // Keep all errors in the logs for debugging
       })
       throw new Error(errorMessage)
     }
@@ -2854,14 +2853,14 @@ export class PathwaysBuilder<
    * @param error The Zod validation error to convert
    * @returns A formatted error message string
    */
-  private validationErrorToString<Input, Output>(error: z.SafeParseReturnType<Input, Output>["error"]): string {
-    const primaryError = error?.errors[0]
+  private validationErrorToString(error: ValidationError): string {
+    const primaryError = error.issues[0]
 
     if (!primaryError) {
       return "Unknown validation error"
     }
 
-    const path = primaryError.path.join(".")
+    const path = primaryError.path.map(String).join(".")
     const pathOutput = path ? `${path}: ` : ""
 
     return `${pathOutput}${primaryError.message}`
