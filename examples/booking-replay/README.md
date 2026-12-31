@@ -82,8 +82,9 @@ producer sequence gives the peak. Two separate result tables must each match the
 disappear at commit or rollback. The second command also runs that SQL after reading from the simulated platform.
 
 In an application, retain the changes in an append-only table in the booking transaction. Give each change a unique ID.
-If that history exists and one team owns it, a SQL query may be all you need. If the only question is how many seats
-someone paid for, store the count on the invoice.
+If that history exists and one team owns it, a SQL query may be all you need. For billing disputes, store the billed
+seat count on the invoice or link it to the exact retained booking version used for billing. Seat changes alone cannot
+tell you which version was invoiced.
 
 ### Usable Flowcore with a separate consumer
 
