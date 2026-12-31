@@ -48,21 +48,23 @@ coverage, business clock and closing position. A current balance alone cannot re
 
 ## Compare two sources for the same SQL report
 
-The optional steps below use npm. From this directory install the locked packages and run the type check and the local
-SDK test.
+The optional steps use the Pathways source from this checkout and Zod 4.6.7. Build the SDK once with Deno 2 (tested on
+2.9.10) and npm. From this example directory run
 
 ```sh
+(cd ../.. && deno task build:npm)
 npm ci --ignore-scripts
 npm run check
 npm test
 ```
 
-[The SDK test](./pathways.test.ts) exercises the published `@flowcore/pathways@3.2.2` writer and data pump against
-simulated HTTP responses. It checks a duplicate delivery, two fresh reads, missing history and GET-only traffic during
-replay. The SDK's cache timer can keep Node open for about a minute after the checks finish. The test does not verify
-remote access, retention or delivery. This package requires Zod 3. Review
-[the Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) before using it with untrusted inputs. Use only
-this synthetic fixture here.
+This installs a copy of the generated `../../npm` package. The source version can still match the last release. The
+registry's `@flowcore/pathways@3.2.2` requires Zod 3 and cannot substitute for this build. Repeat the build and install
+after changing SDK code. The first demo above works without either tool.
+
+[The SDK test](./pathways.test.ts) uses the real writer and data pump with simulated HTTP responses. It checks a
+duplicate delivery, two fresh reads, missing history and GET-only traffic during replay. The SDK's cache timer can keep
+Node open for about a minute after the checks finish. The test does not verify remote access, retention or delivery.
 
 ### PostgreSQL alone
 
