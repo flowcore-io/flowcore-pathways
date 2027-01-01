@@ -3,11 +3,22 @@ import { build, emptyDir } from "@deno/dnt"
 import denoJson from "../deno.json" with { type: "json" }
 await emptyDir("./npm")
 
+// JSR resolves both Zod generations. dnt needs one range per npm package,
+// so build against the subpaths of the same peer used by the npm consumer.
+const imports = Object.fromEntries(
+  Object.entries(denoJson.imports).map(([key, value]) => [
+    key,
+    key.startsWith("zod/") ? denoJson.imports.zod + key.slice("zod".length) : value,
+  ]),
+)
+const importMap = await Deno.makeTempFile({ suffix: ".json" })
+await Deno.writeTextFile(importMap, JSON.stringify({ imports }))
+
 await build({
   entryPoints: ["./src/mod.ts"],
   test: false,
   outDir: "./npm",
-  importMap: "./deno.json",
+  importMap,
   shims: {
     // see JS docs for overview and more options
     deno: true,
@@ -71,4 +82,4 @@ await build({
       console.log("CHANGELOG.md not found, skipping copy")
     }
   },
-})
+}).finally(() => Deno.remove(importMap))

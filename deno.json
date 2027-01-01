@@ -26,7 +26,7 @@
     "@deno/dnt": "jsr:@deno/dnt@^0.41.3",
     "@flowcore/sdk-transformer-core": "npm:@flowcore/sdk-transformer-core@^2.5.1",
     "bun-sqlite-key-value": "npm:bun-sqlite-key-value@^1.13.1",
-    "file-type": "npm:file-type@^21.0.0",
+    "file-type/core": "npm:file-type@^21.0.0/core",
     "node-cache": "npm:node-cache@^5.1.2",
     "rxjs": "npm:rxjs@^7.8.1",
     "@flowcore/data-pump": "npm:@flowcore/data-pump@^0.23.4",
@@ -36,9 +36,9 @@
     "ws": "npm:ws@^8.18.0",
     "zod": "npm:zod@^3.25.63",
     "zod/v3": "npm:zod@^3.25.63/v3",
-    "zod/v4/core": "npm:zod@^3.25.63/v4/core",
-    "zod/v4/mini": "npm:zod@^3.25.63/v4/mini",
-    "zod/v4": "npm:zod@^3.25.63/v4"
+    "zod/v4/core": "npm:zod@^4.6.6/v4/core",
+    "zod/v4/mini": "npm:zod@^4.6.6/v4/mini",
+    "zod/v4": "npm:zod@^4.6.6/v4"
   },
   "fmt": {
     "exclude": [

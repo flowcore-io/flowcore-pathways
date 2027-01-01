@@ -55,6 +55,8 @@ jobs:
           deno-version: v2.x
       - name: Deno install
         run: deno install --frozen-lockfile
+      - name: Check Deno contracts with both Zod packages
+        run: deno check --frozen tests/fixtures/deno-consumer.ts
       - name: Validate NPM build
         run: deno run -A bin/build-npm.ts
       - name: Lint

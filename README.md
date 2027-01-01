@@ -100,7 +100,12 @@ The source here accepts Zod 3.25.63+ within 3.x and Zod 4.6.6+ within 4.x, inclu
 Avoid forcing an incompatible peer installation.
 
 Register a Zod 4 object to use Zod 4 validation. Existing Zod 3 objects and the public `FileInputSchema` and
-`FileEventSchema` helpers still use the legacy parser. Deno and JSR retain the Zod 3 dependency for compatibility.
+`FileEventSchema` helpers still use the legacy parser.
+
+Deno and JSR resolve the two major versions separately. For a new contract, import `z` from `npm:zod@^4.6.6`. For an
+existing Zod 3 contract, use `npm:zod@^3.25.63` and check that the app and Pathways resolve the same Zod 3 version in
+the lockfile. Two copies can cause a TypeScript error about separate declarations of `_cached`.
+
 Review the [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) and bound request sizes before parsing. For
 file pathways, use field-level refinements. Pathways adds its own file fields and rejects Zod 4 object-level refinements
 that could be invalidated by those fields.

@@ -15,6 +15,7 @@ try {
     await Deno.mkdir(dir)
     await Deno.writeTextFile(dir + "/package.json", JSON.stringify({ private: true, type: "module" }))
     await Deno.copyFile("tests/fixtures/npm-consumer.ts", dir + "/consumer.ts")
+    await Deno.copyFile("tests/fixtures/npm-consumer.cjs", dir + "/consumer.cjs")
     console.log("Checking packed Pathways with Zod " + peer)
     await run(
       dir,
@@ -41,6 +42,7 @@ try {
       "consumer.ts",
     )
     await run(dir, "node", "consumer.ts")
+    await run(dir, "node", "consumer.cjs")
   }
 } finally {
   await Deno.remove(root, { recursive: true })

@@ -6,12 +6,13 @@
  *
  * @module
  */
-import transformerCore from "@flowcore/sdk-transformer-core"
+import transformerCore, * as transformerModule from "@flowcore/sdk-transformer-core"
 
 /**
- * WebhookBuilder from the transformer core SDK for sending webhook events
+ * Node ESM exposes the CommonJS exports as the default. In the compiled
+ * require entry the SDK sets __esModule but has no default export.
  */
-export const { WebhookBuilder } = transformerCore
+export const { WebhookBuilder } = transformerCore ?? transformerModule
 
 /**
  * Options for configuring webhook send operations

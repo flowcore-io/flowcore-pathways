@@ -32,7 +32,8 @@
     "npm:postgres@^3.4.3": "3.4.9",
     "npm:rxjs@^7.8.1": "7.8.2",
     "npm:ws@^8.18.0": "8.20.1",
-    "npm:zod@^3.25.63": "3.25.76"
+    "npm:zod@^3.25.63": "3.25.76",
+    "npm:zod@^4.6.6": "4.6.7"
   },
   "jsr": {
     "@david/code-block-writer@13.0.3": {
@@ -324,6 +325,9 @@
     },
     "zod@3.25.76": {
       "integrity": "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="
+    },
+    "zod@4.6.7": {
+      "integrity": "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="
     }
   },
   "remote": {
@@ -384,7 +388,8 @@
       "npm:postgres@^3.4.3",
       "npm:rxjs@^7.8.1",
       "npm:ws@^8.18.0",
-      "npm:zod@^3.25.63"
+      "npm:zod@^3.25.63",
+      "npm:zod@^4.6.6"
     ]
   }
 }
