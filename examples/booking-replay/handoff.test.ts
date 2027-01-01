@@ -2,8 +2,19 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { capacity } from "./capacity.ts"
 import { changes, lastSequence } from "./fixture.ts"
-import { earlierCancellation } from "./handoff.ts"
+import { earlierCancellation, supportView } from "./handoff.ts"
 import { rebuild } from "./report.ts"
+
+test("a new schema preserves every booking balance and explains how it changed", () => {
+  const replay = [...changes, ...changes].reverse()
+  const view = supportView(replay, lastSequence)
+  assert.deepEqual(view, {
+    A: { added: 3, released: 2, lastChange: "09:38" },
+    B: { added: 4, released: 1, lastChange: "09:45" },
+  })
+  assert.equal(supportView(earlierCancellation, lastSequence).A.lastChange, "09:24")
+  assert.throws(() => supportView(changes.slice(1), lastSequence), /Incomplete/)
+})
 
 test("a second service distinguishes two histories the booking screen cannot", () => {
   assert.deepEqual(rebuild(earlierCancellation, lastSequence).byBooking, rebuild(changes, lastSequence).byBooking)

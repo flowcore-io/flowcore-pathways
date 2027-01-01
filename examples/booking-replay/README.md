@@ -63,6 +63,10 @@ node --test handoff.test.ts
 | Original  | A 1, B 3      | 7 at 09:24 |            14 |            21 |
 | Alternate | A 1, B 3      | 5 at 09:38 |             0 |             7 |
 
+The [support view](./handoff.ts) also shows additions, releases and the last change for each booking. On the original
+day, A added 3 and released 2, while B added 4 and released 1. Check that subtracting releases still gives the same
+balances as the old screen.
+
 [The planning service](./capacity.ts) reads events directly. It measures the balance between consecutive changes,
 starting at 09:14 and stopping at 09:45 UTC. On the original day seven seats were held from 09:24 until 09:38. Changing
 the threshold to five includes another seven minutes. No events tell us how many guests actually attended.
@@ -71,6 +75,27 @@ In an event-sourced application, the writer validates commands and records accep
 booking screen can keep using PostgreSQL while a new owner builds a replacement schema. A separate service can start at
 the first retained event without access to the screen or its database. This separation of writes and read models is
 CQRS. In the local exercises the fixture stands in for the event stream.
+
+## Replay beyond a Kafka retention window
+
+What if the first readable change is 3? Run the [local simulation](./retention.ts) without a broker or installed
+packages.
+
+```sh
+node retention.ts
+node --test retention.test.ts
+```
+
+Changes 3 through 5 alone cannot establish the peak. A copy of 1 through 3 saved earlier closes the gap. The reader
+counts the overlapping change once and checks all five against the [producer receipt](./producer.json). Expect a peak of
+7 at 09:24 UTC, 4 left and 14 minutes at six or more seats. If no earlier copy exists, the reader withholds the report.
+The numbers are application sequences across bookings.
+[Check Kafka retention and partition offsets separately](https://docs.flowcore.io/guides/flowcore-pathways/kafka-retention/).
+
+To replay the same fixture from saved Kafka values, run `node retention.ts saved.ndjson remaining.ndjson`. Each file
+contains one raw JSON value per line matching [fixture.ts](./fixture.ts). Keep the producer's sequence and business ID.
+The command checks the combined history against the receipt for this day. The portable export below has a different
+format with a header.
 
 ## Export a copy and rebuild offline
 
@@ -121,6 +146,10 @@ keep Node open for about a minute after the checks finish. The test does not ver
 delivery.
 
 ### Rebuild the application database
+
+For a SQL-only rehearsal,
+[rebuild a PostgreSQL read model after a schema change](https://docs.flowcore.io/guides/flowcore-pathways/postgresql-read-model/).
+It uses the same five changes and requires no SDK.
 
 Use a disposable database (tested on PostgreSQL 16.9) and a role allowed to create temporary tables. Supply its
 connection URL through `BOOKING_DATABASE_URL` in the process environment. You can use a local database with an existing

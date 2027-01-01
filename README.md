@@ -26,6 +26,12 @@ In the [walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-r
 history. Rebuild a new PostgreSQL schema alongside the old one and give a planning service its own read-only consumer.
 If you only need the number on an invoice, saving it on the invoice may be enough.
 
+Already storing changes?
+[Rebuild a PostgreSQL read model after a schema change](https://docs.flowcore.io/guides/flowcore-pathways/postgresql-read-model/)
+or [replay beyond a Kafka retention window](https://docs.flowcore.io/guides/flowcore-pathways/kafka-retention/). Run
+`node retention.ts` in the same directory to see why a reader needs an earlier copy when only the last three changes
+survive.
+
 Want to keep a copy you can use independently?
 [Export the events and rebuild offline](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay/portable).
 The standalone reader checks a producer receipt before returning any events. Use the
