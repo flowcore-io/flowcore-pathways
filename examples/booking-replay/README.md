@@ -46,7 +46,33 @@ sequence and reject conflicting IDs, gaps, invalid times and negative booking ba
 detects a missing tail. The sequence breaks ties within a minute. For a real month, verify the opening balances, event
 coverage, business clock and closing position. A current balance alone cannot recover a past peak.
 
-## Compare two sources for the same SQL report
+## Hand the next question to another team
+
+The first team built a booking screen. At closing time A holds one seat and B holds three. Now the planning team asks
+**how many minutes were six or more seats reserved?** Try answering from those final balances before you run this.
+
+```sh
+node handoff.ts
+node --test handoff.test.ts
+```
+
+[The handoff](./handoff.ts) moves A's cancellation ahead of B's reservation on a second, hypothetical day.
+
+| Day       | Closing seats | First peak | Minutes at 6+ | Minutes at 5+ |
+| --------- | ------------- | ---------- | ------------: | ------------: |
+| Original  | A 1, B 3      | 7 at 09:24 |            14 |            21 |
+| Alternate | A 1, B 3      | 5 at 09:38 |             0 |             7 |
+
+[The planning service](./capacity.ts) reads events directly. It measures the balance between consecutive changes,
+starting at 09:14 and stopping at 09:45 UTC. On the original day seven seats were held from 09:24 until 09:38. Changing
+the threshold to five includes another seven minutes. No events tell us how many guests actually attended.
+
+In an event-sourced application, the writer validates commands and records accepted changes in **Usable Flowcore**. The
+booking screen can keep using PostgreSQL while a new owner builds a replacement schema. A separate service can start at
+the first retained event without access to the screen or its database. This separation of writes and read models is
+CQRS. In the local exercises the fixture stands in for the event stream.
+
+## Try the Pathways and PostgreSQL integration
 
 The optional steps use the Pathways source from this checkout and Zod 4.6.7. Build the SDK once with Deno 2 (tested on
 2.9.10) and npm. From this example directory run
@@ -63,10 +89,11 @@ registry's `@flowcore/pathways@3.2.2` requires Zod 3 and cannot substitute for t
 after changing SDK code. The first demo above works without either tool.
 
 [The SDK test](./pathways.test.ts) uses the real writer and data pump with simulated HTTP responses. It checks a
-duplicate delivery, two fresh reads, missing history and GET-only traffic during replay. The SDK's cache timer can keep
-Node open for about a minute after the checks finish. The test does not verify remote access, retention or delivery.
+reordered retry, a missing tail, recovery on a fresh read and GET-only traffic during replay. The SDK's cache timer can
+keep Node open for about a minute after the checks finish. The test does not verify remote access, retention or
+delivery.
 
-### PostgreSQL alone
+### Rebuild the application database
 
 Use a disposable database (tested on PostgreSQL 16.9) and a role allowed to create temporary tables. Supply its
 connection URL through `BOOKING_DATABASE_URL` in the process environment. You can use a local database with an existing
@@ -77,14 +104,11 @@ node postgres.ts
 BOOKING_TEST_POSTGRES=1 npm test
 ```
 
-[The SQL example](./postgres.ts) loads the same validated changes into a temporary history table. A running sum over the
-producer sequence gives the peak. Two separate result tables must each match the TypeScript report. All three tables
-disappear at commit or rollback. The second command also runs that SQL after reading from the simulated platform.
-
-In an application, retain the changes in an append-only table in the booking transaction. Give each change a unique ID.
-If that history exists and one team owns it, a SQL query may be all you need. For billing disputes, store the billed
-seat count on the invoice or link it to the exact retained booking version used for billing. Seat changes alone cannot
-tell you which version was invoiced.
+[The SQL example](./postgres.ts) stages the verified changes and builds two schemas side by side. The first stores the
+current seats per booking. The replacement stores additions, releases and the last change time. It checks that additions
+minus releases still match the first screen. SQL independently checks the duration at both thresholds and rebuilds the
+report twice. All tables are temporary and disappear at the end of the transaction. The second command runs the checks
+with a simulated HTTP stream. This is a bounded rehearsal, with no live traffic or cutover.
 
 ### Usable Flowcore with a separate consumer
 
@@ -95,7 +119,9 @@ database may cost money. Use a disposable **private** sandbox with no other cons
 1. In your sandbox tenant create an empty data core named `booking-replay-sandbox`, flow type `bookings.0` and event
    type `seats-changed.0`. Automatic provisioning is off.
 2. Set `BOOKING_SANDBOX_TENANT` to the tenant name. Supply `BOOKING_SANDBOX_KEY` through your secret manager with
-   ingestion access scoped to the sandbox. Keep credentials outside the repository.
+   ingestion access scoped to the sandbox. Check whether the writer also needs read access to data core metadata.
+   Confirm your tenant's ingestion route with the operator. This example uses the shared webhook. If you need a
+   different route, stop before submitting. Keep credentials outside the repository.
 3. Only with permission to write, run the following **once**. It submits five synthetic events. If the result is
    uncertain, inspect the stream before retrying.
 
@@ -103,29 +129,32 @@ database may cost money. Use a disposable **private** sandbox with no other cons
 node sandbox.ts seed --write-synthetic-events
 ```
 
-4. Replace the key with one limited to reading sandbox metadata and events. Read twice with fresh cursors. To also check
-   PostgreSQL, keep the disposable database URL set and run the second command.
+4. Replace the key with one limited to reading sandbox metadata and events. Read twice with fresh cursors. The second
+   command reads the original day independently of PostgreSQL. The alternate day is local. The last command needs the
+   disposable database URL.
 
 ```sh
 node sandbox.ts read
+node handoff.ts flowcore
 node postgres.ts flowcore
 ```
 
 [The reader](./pathways.ts) subscribes to one event type with writing disabled. The initial cursor precedes the first
 retained bucket. Each run stops the pump after five distinct business IDs or reports an error if the input stays
-incomplete. Check for the same five changes and totals above. The bounded reader assumes exactly this closed dataset. It
-cannot certify that a live stream has no later changes.
+incomplete. An acknowledgement alone does not establish a successful read. If a read fails, check the route and
+permissions before any retry. Verify the same five changes and totals above. The bounded reader assumes exactly this
+closed dataset. It cannot certify that a live stream has no later changes.
 
 5. Revoke the temporary keys, unset the three environment variables and retire the disposable resources under your
    retention policy. Stopping a local pump leaves the stored events in place.
 
 ### What changes when the next report arrives?
 
-Both options let you change the query without touching checkout **if the facts were retained**. PostgreSQL alone avoids
-another service. Consider Flowcore when several independently deployed consumers need to start at different points,
-rebuild on their own schedules or avoid scanning the booking database. Budget for publishing, monitoring lag, handling
-retries, access control and the service itself. If PostgreSQL owns the write, plan reliable delivery such as a
-transactional outbox.
+If one team already keeps a complete change log in PostgreSQL, a window query may be enough. If the only question is how
+many seats were billed, store that count on the invoice. Seat changes alone do not establish which version was invoiced.
+Consider Flowcore when several independently deployed consumers need to start at different points, rebuild on their own
+schedules or avoid scanning the booking database. Budget for publishing, monitoring lag, handling retries, access
+control and the service itself. If PostgreSQL owns the write, plan reliable delivery such as a transactional outbox.
 
 Before switching any live report, build beside it, reconcile at a fixed position, catch up newer changes and keep the
 old view for rollback. Keep external actions on the live path. To move away, export retained IDs, order, timestamps and

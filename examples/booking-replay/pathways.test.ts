@@ -1,6 +1,7 @@
 import process from "node:process"
 import assert from "node:assert/strict"
 import test from "node:test"
+import { capacity } from "./capacity.ts"
 import { changes, lastSequence } from "./fixture.ts"
 import { readSandbox, seedSandbox } from "./pathways.ts"
 import { rebuild } from "./report.ts"
@@ -92,18 +93,24 @@ test("real npm writer and pump, synthetic HTTP responses, read-only replays", as
   ])
   calls.length = 0
   // A producer retry with a different transport ID must not increase the count.
+  payloads.reverse()
   payloads.unshift(payloads[0])
   for (let i = 0; i < 2; i++) {
     const rows = await readSandbox(3_000)
     assert.deepEqual(rows, changes)
     assert.equal(rebuild(rows, lastSequence).peak, 7)
+    assert.equal(capacity(rows, lastSequence, 6).minutes, 14)
   }
   if (process.env.BOOKING_TEST_POSTGRES === "1") {
     const { compareReports } = await import("./postgres.ts")
     await compareReports("flowcore")
   }
-  payloads.pop()
+  // Delivery order differs from producer order. Remove both copies of the last business event.
+  const complete = payloads
+  payloads = payloads.slice(2)
   await assert.rejects(readSandbox(500), /Incomplete history/)
+  payloads = complete
+  assert.deepEqual(await readSandbox(3_000), changes)
   assert.ok(calls.includes("GET /api/v1/events"))
   assert.ok(calls.every((call) => call.startsWith("GET ")), calls.join("\n"))
 })

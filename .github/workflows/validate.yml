@@ -79,6 +79,7 @@ jobs:
           BOOKING_TEST_POSTGRES: "1"
         run: |
           node demo.ts
+          node handoff.ts
           npm ci --ignore-scripts
           npm run check
           node postgres.ts

@@ -38,6 +38,13 @@ export function history(
       "Incomplete or inconsistent history. Check coverage and sequence before rebuilding.",
     )
   }
+  // All destinations use the same business checks before publishing a result.
+  const balances = new Map<string, number>()
+  for (const { booking, delta } of ordered) {
+    const seats = (balances.get(booking) ?? 0) + delta
+    if (seats < 0) throw new Error("Negative reservation for " + booking)
+    balances.set(booking, seats)
+  }
   return ordered
 }
 
@@ -57,9 +64,7 @@ export function rebuild(deliveries: readonly Change[], lastSequence: number) {
   const balances = new Map<string, number>()
   let reserved = 0, cancelled = 0, peak = 0, peakAt = ""
   for (const { booking, delta, at } of history(deliveries, lastSequence)) {
-    const seats = (balances.get(booking) ?? 0) + delta
-    if (seats < 0) throw new Error("Negative reservation for " + booking)
-    balances.set(booking, seats)
+    balances.set(booking, (balances.get(booking) ?? 0) + delta)
     reserved += delta
     if (delta < 0) cancelled -= delta
     if (reserved > peak) {

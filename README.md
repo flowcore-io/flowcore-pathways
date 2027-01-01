@@ -16,11 +16,15 @@ package install.
 git clone --depth 1 https://github.com/flowcore-io/flowcore-pathways.git
 cd flowcore-pathways/examples/booking-replay
 node demo.ts
+node handoff.ts
 ```
 
-Expect a peak of **7 seats at 09:24 UTC**, then 4 reserved and 3 cancelled. The first run uses synthetic events. The
-[walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-replay/) compares PostgreSQL alone with a
-separate Pathways consumer. If you only need the number on an invoice, saving it on the invoice may be enough.
+Expect a peak of **7 seats at 09:24 UTC**, then 4 reserved and 3 cancelled. The second run shows two days with the same
+final bookings. Only one spent 14 minutes at six or more seats. Both commands use synthetic events.
+
+In the [walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-replay/), Flowcore keeps the booking
+history. Rebuild a new PostgreSQL schema alongside the old one and give a planning service its own read-only consumer.
+If you only need the number on an invoice, saving it on the invoice may be enough.
 
 ## Table of Contents
 
@@ -80,7 +84,7 @@ npm install @flowcore/pathways 'zod@^4.6.6'
 
 The source here accepts Zod 3.25.63+ within 3.x and Zod 4.6.6+ within 4.x, including Classic and Mini. The published
 3.2.2 package requires Zod 3. To try Zod 4 before an updated package is available, follow the
-[local build instructions](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay#compare-two-sources-for-the-same-sql-report).
+[local build instructions](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay#try-the-pathways-and-postgresql-integration).
 Avoid forcing an incompatible peer installation.
 
 Register a Zod 4 object to use Zod 4 validation. Existing Zod 3 objects and the public `FileInputSchema` and
