@@ -72,6 +72,33 @@ booking screen can keep using PostgreSQL while a new owner builds a replacement 
 the first retained event without access to the screen or its database. This separation of writes and read models is
 CQRS. In the local exercises the fixture stands in for the event stream.
 
+## Export a copy and rebuild offline
+
+Use a new private directory. From this example directory run
+
+```sh
+out=$(mktemp -d)
+node export.ts fixture "$out/events.ndjson"
+node restore.ts "$out/events.ndjson"
+node --test archive.test.ts budget.test.ts
+```
+
+The report and planning service now read the file. Expect 7 at 09:24, 4 reserved, 3 cancelled and 14 minutes at six or
+more seats. The [portable format and restart example](./portable/README.md) show how to verify the independent producer
+receipt, copy the reader to an empty directory and recover from an interrupted export. The archive holds the accepted
+business changes. It omits transport metadata and platform configuration.
+
+Estimate how many events per second a replacement reader must process to catch up within 24 hours. This example assumes
+100,000 changes per day for three 365-day years and 1,000 bytes per change.
+
+```sh
+node budget.ts --daily 100000 --bytes 1000 --years 3 --hours 24 --gb 100 --monthly 400
+```
+
+The assumed history needs 109.5 GB, so this 100 GB scenario has no valid full-period price. The target is at least 1,269
+events per second while bookings continue. Add `--rate` with a measured end-to-end rate to estimate catch-up time. See
+[retention, cost and recovery assumptions](https://docs.flowcore.io/guides/flowcore-pathways/event-recovery/).
+
 ## Try the Pathways and PostgreSQL integration
 
 The optional steps use the Pathways source from this checkout and Zod 4.6.7. Build the SDK once with Deno 2 (tested on
@@ -101,14 +128,15 @@ local login.
 
 ```sh
 node postgres.ts
+node postgres.ts archive "$out/events.ndjson"
 BOOKING_TEST_POSTGRES=1 npm test
 ```
 
 [The SQL example](./postgres.ts) stages the verified changes and builds two schemas side by side. The first stores the
 current seats per booking. The replacement stores additions, releases and the last change time. It checks that additions
 minus releases still match the first screen. SQL independently checks the duration at both thresholds and rebuilds the
-report twice. All tables are temporary and disappear at the end of the transaction. The second command runs the checks
-with a simulated HTTP stream. This is a bounded rehearsal, with no live traffic or cutover.
+report twice. All tables are temporary and disappear at the end of the transaction. The second command uses the file
+from the offline exercise. The last command also tests a simulated HTTP stream. This is a bounded rehearsal.
 
 ### Usable Flowcore with a separate consumer
 
@@ -136,6 +164,9 @@ node sandbox.ts seed --write-synthetic-events
 ```sh
 node sandbox.ts read
 node handoff.ts flowcore
+out=$(mktemp -d)
+node export.ts flowcore "$out/from-sandbox.ndjson"
+node restore.ts "$out/from-sandbox.ndjson"
 node postgres.ts flowcore
 ```
 
@@ -144,6 +175,10 @@ retained bucket. Each run stops the pump after five distinct business IDs or rep
 incomplete. An acknowledgement alone does not establish a successful read. If a read fails, check the route and
 permissions before any retry. Verify the same five changes and totals above. The bounded reader assumes exactly this
 closed dataset. It cannot certify that a live stream has no later changes.
+
+The export uses a fresh private directory. It checks the five retrieved changes against the original
+[receipt](./producer.json). Once the file is verified, the restore command runs without sandbox access. When adapting
+the example, replace the receipt with one supplied independently by your producer.
 
 5. Revoke the temporary keys, unset the three environment variables and retire the disposable resources under your
    retention policy. Stopping a local pump leaves the stored events in place.

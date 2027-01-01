@@ -26,6 +26,12 @@ In the [walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-r
 history. Rebuild a new PostgreSQL schema alongside the old one and give a planning service its own read-only consumer.
 If you only need the number on an invoice, saving it on the invoice may be enough.
 
+Want to keep a copy you can use independently?
+[Export the events and rebuild offline](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay/portable).
+The standalone reader checks a producer receipt before returning any events. Use the
+[recovery guide](https://docs.flowcore.io/guides/flowcore-pathways/event-recovery/) to estimate storage, cost and the
+replay speed needed while new bookings arrive.
+
 ## Table of Contents
 
 - [Installation](#installation)

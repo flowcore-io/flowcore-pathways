@@ -1,0 +1,7 @@
+{
+  "format": "event-history/1",
+  "source": "booking-replay-sandbox/original-day",
+  "schema": "bookings.0/seats-changed.0",
+  "through": 5,
+  "sha256": "b54202e009dfbabe51f5dc88cdfd44b4ba3ee81532b1515a0dd8aa8fd4d75b8a"
+}

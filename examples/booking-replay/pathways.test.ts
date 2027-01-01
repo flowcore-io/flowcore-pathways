@@ -1,10 +1,15 @@
 import process from "node:process"
 import assert from "node:assert/strict"
 import test from "node:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { capacity } from "./capacity.ts"
+import { exportBookings } from "./export.ts"
 import { changes, lastSequence } from "./fixture.ts"
 import { readSandbox, seedSandbox } from "./pathways.ts"
 import { rebuild } from "./report.ts"
+import { restore } from "./restore.ts"
 
 test("real npm writer and pump, synthetic HTTP responses, read-only replays", async (t) => {
   process.env.BOOKING_SANDBOX_TENANT = "fixture"
@@ -95,8 +100,13 @@ test("real npm writer and pump, synthetic HTTP responses, read-only replays", as
   // A producer retry with a different transport ID must not increase the count.
   payloads.reverse()
   payloads.unshift(payloads[0])
+  const dir = mkdtempSync(join(tmpdir(), "booking-source-"))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, "events.ndjson")
   for (let i = 0; i < 2; i++) {
     const rows = await readSandbox(3_000)
+    exportBookings(file, rows)
+    assert.deepEqual(restore(file), changes)
     assert.deepEqual(rows, changes)
     assert.equal(rebuild(rows, lastSequence).peak, 7)
     assert.equal(capacity(rows, lastSequence, 6).minutes, 14)
@@ -104,6 +114,9 @@ test("real npm writer and pump, synthetic HTTP responses, read-only replays", as
   if (process.env.BOOKING_TEST_POSTGRES === "1") {
     const { compareReports } = await import("./postgres.ts")
     await compareReports("flowcore")
+    const requests = calls.length
+    await compareReports("archive", file)
+    assert.equal(calls.length, requests)
   }
   // Delivery order differs from producer order. Remove both copies of the last business event.
   const complete = payloads

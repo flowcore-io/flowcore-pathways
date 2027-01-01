@@ -4,8 +4,9 @@ import postgres from "postgres"
 import { capacity } from "./capacity.ts"
 import { changes, lastSequence } from "./fixture.ts"
 import { history, rebuild } from "./report.ts"
+import { restore } from "./restore.ts"
 
-export async function compareReports(mode: "fixture" | "flowcore") {
+export async function compareReports(mode: "fixture" | "flowcore" | "archive", file?: string) {
   const url = process.env.BOOKING_DATABASE_URL
   if (!url) {
     throw new Error(
@@ -16,6 +17,9 @@ export async function compareReports(mode: "fixture" | "flowcore") {
   if (mode === "flowcore") {
     const { readSandbox } = await import("./pathways.ts")
     source = await readSandbox()
+  } else if (mode === "archive") {
+    assert(file, "Use postgres.ts archive events.ndjson")
+    source = restore(file)
   }
   const rows = history(source, lastSequence)
   assert.deepEqual(rows, changes)
@@ -94,6 +98,8 @@ export async function compareReports(mode: "fixture" | "flowcore") {
 
 if (import.meta.main) {
   const mode = process.argv[2] ?? "fixture"
-  if (mode !== "fixture" && mode !== "flowcore") throw new Error("Choose fixture or flowcore.")
-  await compareReports(mode)
+  if (mode !== "fixture" && mode !== "flowcore" && mode !== "archive") {
+    throw new Error("Choose fixture, flowcore or archive.")
+  }
+  await compareReports(mode, process.argv[3])
 }
