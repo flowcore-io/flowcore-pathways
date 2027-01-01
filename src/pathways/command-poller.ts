@@ -40,7 +40,7 @@ const pendingCommandSchema = z.object({
   createdAt: z.unknown(),
   timeoutMs: z.unknown(),
   pathwayId: z.unknown(),
-  position: z.record(z.unknown()).nullish().transform((value) => value ?? null),
+  position: z.record(z.string(), z.unknown()).nullish().transform((value) => value ?? null),
   sourceFlowTypes: z.array(z.string()).nullish().transform((value) => value ?? null),
   reason: z.string().nullish().transform((value) => value ?? null),
   stopAt: z.string().nullish().transform((value) => value ?? null),

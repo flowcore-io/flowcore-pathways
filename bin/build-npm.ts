@@ -3,11 +3,22 @@ import { build, emptyDir } from "@deno/dnt"
 import denoJson from "../deno.json" with { type: "json" }
 await emptyDir("./npm")
 
+// JSR resolves both Zod generations. dnt needs one range per npm package,
+// so build against the subpaths of the same peer used by the npm consumer.
+const imports = Object.fromEntries(
+  Object.entries(denoJson.imports).map(([key, value]) => [
+    key,
+    key.startsWith("zod/") ? denoJson.imports.zod + key.slice("zod".length) : value,
+  ]),
+)
+const importMap = await Deno.makeTempFile({ suffix: ".json" })
+await Deno.writeTextFile(importMap, JSON.stringify({ imports }))
+
 await build({
   entryPoints: ["./src/mod.ts"],
   test: false,
   outDir: "./npm",
-  importMap: "./deno.json",
+  importMap,
   shims: {
     // see JS docs for overview and more options
     deno: true,
@@ -16,6 +27,15 @@ await build({
   package: {
     name: denoJson.name,
     description: denoJson.description,
+    keywords: [
+      "typescript",
+      "event-sourcing",
+      "cqrs",
+      "event-store",
+      "event-replay",
+      "projections",
+      "flowcore",
+    ],
     version: denoJson.version,
     license: denoJson.license,
     homepage: "https://github.com/flowcore-io/flowcore-pathways#readme",
@@ -41,7 +61,7 @@ await build({
       "@types/ws": "^8.5.10",
     },
     peerDependencies: {
-      "zod": "^3.25.63",
+      "zod": "^3.25.63 || ^4.6.6",
     },
   },
   postBuild() {
@@ -62,4 +82,4 @@ await build({
       console.log("CHANGELOG.md not found, skipping copy")
     }
   },
-})
+}).finally(() => Deno.remove(importMap))

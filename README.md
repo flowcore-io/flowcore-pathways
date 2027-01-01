@@ -1,7 +1,42 @@
 # Flowcore Pathways
 
-A TypeScript Library for creating Flowcore Pathways, simplifying the integration with the Flowcore platform. Flowcore
-Pathways helps you build event-driven applications with type-safe pathways for processing and producing events.
+Build event-sourced TypeScript apps with Usable Flowcore. Publish typed events and build read models for CQRS. Pathways
+validates payloads with Zod and routes events to your handlers.
+
+## Rebuild a booking report from past events in TypeScript
+
+Four seats are reserved now. When were the most seats booked at once? Replay five changes, correct a cancellation bug
+and rebuild twice without sending another confirmation or taking another payment.
+
+With Git and Node.js 22.18+ you can run the
+[example](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay) without an account or
+package install.
+
+```sh
+git clone --depth 1 https://github.com/flowcore-io/flowcore-pathways.git
+cd flowcore-pathways/examples/booking-replay
+node demo.ts
+node handoff.ts
+```
+
+Expect a peak of **7 seats at 09:24 UTC**, then 4 reserved and 3 cancelled. The second run shows two days with the same
+final bookings. Only one spent 14 minutes at six or more seats. Both commands use synthetic events.
+
+In the [walkthrough](https://docs.flowcore.io/guides/flowcore-pathways/booking-replay/), Flowcore keeps the booking
+history. Rebuild a new PostgreSQL schema alongside the old one and give a planning service its own read-only consumer.
+If you only need the number on an invoice, saving it on the invoice may be enough.
+
+Already storing changes?
+[Rebuild a PostgreSQL read model after a schema change](https://docs.flowcore.io/guides/flowcore-pathways/postgresql-read-model/)
+or [replay beyond a Kafka retention window](https://docs.flowcore.io/guides/flowcore-pathways/kafka-retention/). Run
+`node retention.ts` in the same directory to see why a reader needs an earlier copy when only the last three changes
+survive.
+
+Want to keep a copy you can use independently?
+[Export the events and rebuild offline](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay/portable).
+The standalone reader checks a producer receipt before returning any events. Use the
+[recovery guide](https://docs.flowcore.io/guides/flowcore-pathways/event-recovery/) to estimate storage, cost and the
+replay speed needed while new bookings arrive.
 
 ## Table of Contents
 
@@ -45,17 +80,35 @@ deno add jsr:@flowcore/pathways
 npx jsr add @flowcore/pathways
 ```
 
-or using npm:
+### npm and Zod
 
-```bash
-npm install @flowcore/pathways
+Check the peer range of the package you are installing.
+
+```sh
+npm view @flowcore/pathways peerDependencies
 ```
 
-or using yarn:
+When the range includes Zod 4, use a current patched 4.x release.
 
-```bash
-yarn add @flowcore/pathways
+```sh
+npm install @flowcore/pathways 'zod@^4.6.6'
 ```
+
+The source here accepts Zod 3.25.63+ within 3.x and Zod 4.6.6+ within 4.x, including Classic and Mini. The published
+3.2.2 package requires Zod 3. To try Zod 4 before an updated package is available, follow the
+[local build instructions](https://github.com/flowcore-io/flowcore-pathways/tree/main/examples/booking-replay#try-the-pathways-and-postgresql-integration).
+Avoid forcing an incompatible peer installation.
+
+Register a Zod 4 object to use Zod 4 validation. Existing Zod 3 objects and the public `FileInputSchema` and
+`FileEventSchema` helpers still use the legacy parser.
+
+Deno and JSR resolve the two major versions separately. For a new contract, import `z` from `npm:zod@^4.6.6`. For an
+existing Zod 3 contract, use `npm:zod@^3.25.63` and check that the app and Pathways resolve the same Zod 3 version in
+the lockfile. Two copies can cause a TypeScript error about separate declarations of `_cached`.
+
+Review the [Zod advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) and bound request sizes before parsing. For
+file pathways, use field-level refinements. Pathways adds its own file fields and rejects Zod 4 object-level refinements
+that could be invalidated by those fields.
 
 ## Getting Started
 
@@ -929,19 +982,19 @@ Flowcore rejects a single event whose payload is larger than 64 000 bytes
 write fails with the Flowcore error as before, and a consumer that receives a part event throws.
 
 - With default chunk budgets, a single plaintext object over 64,000 bytes and up to 5,000,000 bytes goes to
-  `POST /event` with `pathways/allow-event-splitting: "true"` in the existing base64 JSON
-  `x-flowcore-metadata-json` header. The webhook splits it and returns part 1's ID. Deploy a webhook supporting this
-  opt-in before upgrading writers. An older webhook can reject the request with its existing size-limit error.
+  `POST /event` with `pathways/allow-event-splitting: "true"` in the existing base64 JSON `x-flowcore-metadata-json`
+  header. The webhook splits it and returns part 1's ID. Deploy a webhook supporting this opt-in before upgrading
+  writers. An older webhook can reject the request with its existing size-limit error.
 - Batch writes, encrypted writes, custom chunk budgets and payloads above the single-route limit use producer-side
-  chunking. The writer measures the final wire payload, splits oversized items on UTF-8 boundaries, and sends the
-  parts through the batch route. The webhook consumes the opt-in before storing event metadata.
+  chunking. The writer measures the final wire payload, splits oversized items on UTF-8 boundaries, and sends the parts
+  through the batch route. The webhook consumes the opt-in before storing event metadata.
 - `process()` collects the parts in a **chunk store**. The call that receives the last missing part reassembles the
   payload, verifies its SHA-256 digest, and continues with the normal path: schema validation, audit, cluster routing,
   and your handler. Your handler receives the full logical payload, never individual parts. Native stores retain
   complete parts until processing succeeds, so a failed completing delivery can retry without replaying the earlier,
   already acknowledged parts.
-- A logical event keeps the event id of part 1. `write()` returns that id, and a write without `fireAndForget` waits
-  for that logical ID to be processed. For producer-generated parts it also waits on the individual IDs.
+- A logical event keeps the event id of part 1. `write()` returns that id, and a write without `fireAndForget` waits for
+  that logical ID to be processed. For producer-generated parts it also waits on the individual IDs.
 - Batch writes work the same way. Only oversized items are expanded, and the returned array still has one id per input
   item.
 - Encrypted pathways stay encrypted. Every slice is encrypted on its own. The chunk header (id, part number, part count,

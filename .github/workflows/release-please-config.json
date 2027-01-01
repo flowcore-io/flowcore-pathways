@@ -7,6 +7,11 @@
           "type": "json",
           "path": "deno.json",
           "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "examples/booking-replay/package-lock.json",
+          "jsonpath": "$.packages['node_modules/@flowcore/pathways'].version"
         }
       ]
     }

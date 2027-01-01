@@ -1,8 +1,8 @@
 {
   "$schema": "https://deno.land/x/deno/cli/schemas/config-file.v1.json",
   "name": "@flowcore/pathways",
-  "description": "A TypeScript Library for creating Flowcore Pathways, simplifying the integration with the flowcore platform",
-  "version": "3.2.1",
+  "description": "Build event-sourced TypeScript apps with Usable Flowcore. Publish typed events and build read models for CQRS.",
+  "version": "3.2.2",
   "license": "MIT",
   "exports": "./src/mod.ts",
   "publish": {
@@ -15,6 +15,8 @@
   "tasks": {
     "build:npm": "deno run -A bin/build-npm.ts",
     "test": "deno test -A",
+    "test:npm": "deno run -A bin/test-npm.ts",
+    "test:zod": "deno run -A bin/test-zod.ts",
     "test:watch": "deno test -A --watch",
     "postgres:start": "deno run -A bin/start-postgres.ts",
     "postgres:stop": "deno run -A bin/stop-postgres.ts",
@@ -24,7 +26,7 @@
     "@deno/dnt": "jsr:@deno/dnt@^0.41.3",
     "@flowcore/sdk-transformer-core": "npm:@flowcore/sdk-transformer-core@^2.5.1",
     "bun-sqlite-key-value": "npm:bun-sqlite-key-value@^1.13.1",
-    "file-type": "npm:file-type@^21.0.0",
+    "file-type/core": "npm:file-type@^21.0.0/core",
     "node-cache": "npm:node-cache@^5.1.2",
     "rxjs": "npm:rxjs@^7.8.1",
     "@flowcore/data-pump": "npm:@flowcore/data-pump@^0.23.4",
@@ -32,7 +34,11 @@
     "@flowcore/time-uuid": "npm:@flowcore/time-uuid@0.2.0",
     "postgres": "npm:postgres@^3.4.3",
     "ws": "npm:ws@^8.18.0",
-    "zod": "npm:zod@^3.25.63"
+    "zod": "npm:zod@^3.25.63",
+    "zod/v3": "npm:zod@^3.25.63/v3",
+    "zod/v4/core": "npm:zod@^4.6.6/v4/core",
+    "zod/v4/mini": "npm:zod@^4.6.6/v4/mini",
+    "zod/v4": "npm:zod@^4.6.6/v4"
   },
   "fmt": {
     "exclude": [

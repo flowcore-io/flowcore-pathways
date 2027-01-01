@@ -178,9 +178,7 @@ for (const format of ["esm", "script"]) {
         let now = 1_000_000
         clock = spyOn(Date, "now").mockImplementation(() => now)
         const s = await state()
-        // The published CJS builder cannot load its ESM-only file-type dependency.
-        // Exercise the application's ESM builder with each real state/adapter format.
-        const { PathwaysBuilder } = await import(`${root}/esm/pathways/builder.js`)
+        const { PathwaysBuilder } = await import(`${root}/${format}/mod.js`)
         const builder = new PathwaysBuilder({
           tenant: "synthetic",
           dataCore: "synthetic",

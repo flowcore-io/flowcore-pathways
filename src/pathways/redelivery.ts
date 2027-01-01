@@ -4,11 +4,24 @@ import { z } from "zod"
 import type { FlowcoreEvent } from "../contracts/event.ts"
 import { CHUNK_ENVELOPE_FIELD, hasChunkedMetadata } from "./chunking.ts"
 
+// Keep the generated declarations independent of the installed Zod major.
+interface RedeliveryConfig {
+  tenant: string
+  dataCoreId: string
+  flowType: string
+  eventType: string
+  eventTypeId: string
+  eventIds: string[]
+}
+
 const eventId = z.string().uuid().regex(/^[\da-f]{8}-[\da-f]{4}-1/i).toLowerCase()
 
 // The command contains references only. Validate the entire batch against the
 // local subscription before allowing any handler call.
-export const redeliveryConfig = z.object({
+export const redeliveryConfig: {
+  parse(value: unknown): RedeliveryConfig
+  safeParse(value: unknown): { success: true; data: RedeliveryConfig } | { success: false }
+} = z.object({
   tenant: z.string().min(1),
   dataCoreId: z.string().uuid(),
   flowType: z.string().min(1),
@@ -18,7 +31,7 @@ export const redeliveryConfig = z.object({
 }).strict()
 
 export async function readRedeliveryEvents(
-  config: z.infer<typeof redeliveryConfig>,
+  config: RedeliveryConfig,
   dataCore: string,
   apiKey: string,
   checkActive: () => void,

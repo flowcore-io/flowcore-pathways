@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts"
-import { z } from "npm:zod@^3.25.63"
+import { z } from "zod"
 import { PathwaysBuilder } from "../src/pathways/builder.ts"
 
 const baseOpts = {

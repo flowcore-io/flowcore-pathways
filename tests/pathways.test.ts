@@ -1,4 +1,4 @@
-import { assertEquals, assertExists } from "https://deno.land/std@0.224.0/assert/mod.ts"
+import { assertEquals, assertExists, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts"
 import { FlowcoreEvent, PathwaysBuilder } from "../src/mod.ts"
 import { createTestServer } from "./helpers/test-server.ts"
 import { z } from "zod"
@@ -165,18 +165,17 @@ Deno.test({
         console.log("Received event:", event)
       })
 
-      try {
-        // Act
+      const rejected = testSchema.safeParse(undefined)
+      if (rejected.success) throw new Error("Expected the schema to reject this fixture")
+      const error = await assertRejects(
         // @ts-expect-error Testing missing data object around payload content
-        await pathwayBuilder.write(pathwayKey, { test: 123 })
-      } catch (error: unknown) {
-        // Assert
-        if (error instanceof Error) {
-          assertEquals(error.message, "Invalid data for pathway test-flow-type/test-event-type. Required")
-        } else {
-          throw error
-        }
-      }
+        () => pathwayBuilder.write(pathwayKey, { test: 123 }),
+        Error,
+      )
+      assertEquals(
+        error.message,
+        "Invalid data for pathway test-flow-type/test-event-type. " + rejected.error.issues[0].message,
+      )
     })
 
     await t.step("Pathway Writing - Invalid Event - Payload does not match schema", async () => {
@@ -205,21 +204,17 @@ Deno.test({
         console.log("Received event:", event)
       })
 
-      try {
-        // Act
+      const rejected = testSchema.safeParse({ test: 123 })
+      if (rejected.success) throw new Error("Expected the schema to reject this fixture")
+      const error = await assertRejects(
         // @ts-expect-error Testing invalid data type (number instead of string)
-        await pathwayBuilder.write(pathwayKey, { data: { test: 123 } })
-      } catch (error: unknown) {
-        // Assert
-        if (error instanceof Error) {
-          assertEquals(
-            error.message,
-            "Invalid data for pathway test-flow-type/test-event-type. test: Expected string, received number",
-          )
-        } else {
-          throw error
-        }
-      }
+        () => pathwayBuilder.write(pathwayKey, { data: { test: 123 } }),
+        Error,
+      )
+      assertEquals(
+        error.message,
+        "Invalid data for pathway test-flow-type/test-event-type. test: " + rejected.error.issues[0].message,
+      )
     })
 
     await t.step("Pathway Error Handling - Handler Error", async () => {
